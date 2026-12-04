@@ -75,7 +75,9 @@ jobs:
           script: |
             adb install "$RUNNER_TEMP/expo-go.apk"
             mkdir -p "$RUNNER_TEMP/east-legon-native"
-            cd mobile && CI=1 EXPO_NO_TELEMETRY=1 npx expo start --offline --localhost --port 8081 > "$RUNNER_TEMP/east-legon-native/metro.log" 2>&1 &
+            cd mobile && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 npx expo start --localhost --port 8081 > "$RUNNER_TEMP/east-legon-native/metro.log" 2>&1 &
+            for i in $(seq 1 35); do curl -fsS http://127.0.0.1:8081/status && break; sleep 1; done
+            curl -fsS http://127.0.0.1:8081/status || (tail -20 "$RUNNER_TEMP/east-legon-native/metro.log" && exit 1)
             python scripts/east-legon-native/capture.py
       - uses: actions/upload-artifact@v4
         if: always()
