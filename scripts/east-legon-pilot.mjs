@@ -241,6 +241,10 @@ export function pilotReport(data) {
     .filter((a) => a.outcome === "useful")
     .map((a) => a.ms)
     .sort((a, b) => a - b);
+  const middle = (usefulMs.length - 1) / 2;
+  const median = usefulMs.length
+    ? (usefulMs[Math.floor(middle)] + usefulMs[Math.ceil(middle)]) / 2
+    : null;
   const matureJobs =
     hours === null
       ? []
@@ -250,7 +254,7 @@ export function pilotReport(data) {
     usefulAnswers: ratio(usefulMs.length, asks.length),
     timeToUsefulMs: {
       timed: usefulMs.length,
-      median: quantile(usefulMs, 0.5),
+      median,
       p90: quantile(usefulMs, 0.9),
     },
     askOutcomes: tally(

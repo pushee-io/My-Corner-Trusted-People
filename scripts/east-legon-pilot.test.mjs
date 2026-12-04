@@ -92,6 +92,13 @@ test("counts genuine outcomes with appropriate clocks, role confirmations, and e
   assert.deepEqual(r.usefulAnswers, { numerator: 1, denominator: 2 });
   assert.equal(r.askOutcomes.availability_unknown, 1);
   assert.equal(r.timeToUsefulMs.median, 800);
+  const even = sample();
+  even.asks.push({ ...even.asks[0], id: "a099", usableMs: 1200 });
+  assert.deepEqual(pilotReport(even).timeToUsefulMs, {
+    timed: 2,
+    median: 1000,
+    p90: 1200,
+  });
   assert.equal(r.genuineRequests, 3);
   assert.deepEqual(r.appropriateRepliesInWindow, {
     numerator: 1,
