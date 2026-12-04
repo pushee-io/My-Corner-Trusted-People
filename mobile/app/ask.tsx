@@ -73,11 +73,13 @@ export default function AskScreen() {
   const [showAll, setShowAll] = useState(false);
   const generation = useRef(0);
   const sending = useRef(false);
+  const lastAttempt = useRef<{ question: string; history: string[]; providerId?: string } | undefined>(undefined);
   const [searchSuggestion, setSearchSuggestion] = useState(
     params.fromHome !== '1' && typeof params.question === 'string' ? params.question.slice(0, 600).trim() : '',
   );
   const clear = useCallback(() => {
     homeQuestion.current = undefined;
+    lastAttempt.current = undefined;
     generation.current += 1;
     sending.current = false;
     setSearchSuggestion('');
@@ -103,8 +105,8 @@ export default function AskScreen() {
   );
   const neighborhood = context.data?.id;
   useEffect(() => {
-    if (!context.loading && !neighborhood) clear();
-  }, [context.loading, neighborhood, clear]);
+    if (!context.loading && !context.error && !neighborhood) clear();
+  }, [context.loading, context.error, neighborhood, clear]);
   const previousNeighborhood = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (previousNeighborhood.current && neighborhood && neighborhood !== previousNeighborhood.current) clear();
@@ -120,7 +122,7 @@ export default function AskScreen() {
     const timer = setTimeout(() => void refreshQuota(), Math.min(delay + 500, 2147483647));
     return () => clearTimeout(timer);
   }, [quotaReset, refreshQuota]);
-  async function ask(value = question, selectedProviderId?: string) {
+  async function ask(value = question, selectedProviderId?: string, retry = false) {
     if (!neighborhood || sending.current || value.trim().length < 3) return;
     composer.current?.blur();
     Keyboard.dismiss();
@@ -129,23 +131,30 @@ export default function AskScreen() {
     const submitted = value.trim();
     setQuestion('');
     setSearchSuggestion('');
-    setHistory([...history, submitted].slice(-2));
+    const prior = retry ? lastAttempt.current : undefined;
+    const conversation = prior?.history ?? history;
+    const selected =
+      prior?.providerId ??
+      selectedProviderId ??
+      (/\b(he|she|they|this provider|that provider)\b/i.test(submitted) ? followupProvider(answer) : undefined);
+    lastAttempt.current = { question: submitted, history: conversation, providerId: selected };
+    if (!prior) setHistory([...conversation, submitted].slice(-2));
     setBusy(true);
     setError(undefined);
     setFeedback(undefined);
     setAnswer(undefined);
     setShowAll(false);
     try {
-      const selected =
-        selectedProviderId ??
-        (/\b(he|she|they|this provider|that provider)\b/i.test(submitted) ? followupProvider(answer) : undefined);
       const next = selected
-        ? await askNeighborhood(submitted, history, neighborhood, selected)
-        : await askNeighborhood(submitted, history, neighborhood);
+        ? await askNeighborhood(submitted, conversation, neighborhood, selected)
+        : await askNeighborhood(submitted, conversation, neighborhood);
       if (generation.current !== current) return;
       setAnswer(next);
     } catch (error) {
-      if (generation.current === current) setError(askErrorMessage(error));
+      if (generation.current === current) {
+        setQuestion((draft) => draft || submitted);
+        setError(askErrorMessage(error));
+      }
     } finally {
       if (generation.current === current) {
         void quota.refresh();
@@ -253,7 +262,9 @@ export default function AskScreen() {
             icon="arrow-up"
             label={busy ? 'Checking neighborhood sources…' : 'Send question'}
             disabled={!neighborhood || busy || question.trim().length < 3}
-            onPress={() => void ask()}
+            onPress={() =>
+              void ask(question, undefined, Boolean(error && lastAttempt.current?.question === question.trim()))
+            }
           />
         </View>
         {busy ? (
@@ -281,7 +292,7 @@ export default function AskScreen() {
               <ActionPill
                 label="Retry question"
                 disabled={!neighborhood || busy}
-                onPress={() => void ask(history.at(-1)!)}
+                onPress={() => void ask(lastAttempt.current?.question, undefined, true)}
               />
             ) : null}
           </View>
@@ -307,7 +318,11 @@ export default function AskScreen() {
               <ActionPill label="Browse Trusted Hire" onPress={() => router.push('/hire/categories')} />
             ) : null}
             {answer.providerLookup === 'unavailable' && history.at(-1) ? (
-              <ActionPill label="Retry provider search" disabled={busy} onPress={() => void ask(history.at(-1)!)} />
+              <ActionPill
+                label="Retry provider search"
+                disabled={busy}
+                onPress={() => void ask(lastAttempt.current?.question, undefined, true)}
+              />
             ) : null}
             {visibleSources.slice(0, showAll ? 16 : 6).map(({ source, index }) =>
               source.kind === 'provider' ? (

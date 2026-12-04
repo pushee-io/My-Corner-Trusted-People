@@ -55,6 +55,7 @@ export function askErrorMessage(error: unknown): string {
 }
 export async function loadAskContext(): Promise<AskContext | null> {
   const { data, error } = await supabase.rpc('neighborhood_ai_context');
+  if (error && error.code !== '42501' && error.code !== 'PGRST301' && error.code !== 'PGRST303') throw error;
   if (error || !data?.id || !data?.name) return null;
   return data as AskContext;
 }

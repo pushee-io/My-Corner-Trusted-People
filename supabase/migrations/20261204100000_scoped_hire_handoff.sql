@@ -63,6 +63,8 @@ with check (
 
 -- One transaction creates both the request and its initial timeline entry.
 -- A lost acknowledgment reopens the same resident's request even if coverage later changes.
+-- Request participants can read the coarse neighborhood used to recognize a retry.
+grant select (neighborhood_id) on public.job_requests to authenticated;
 grant insert (id) on public.job_requests to authenticated;
 create function public.submit_neighborhood_hire(request_key uuid, details jsonb)
 returns uuid language plpgsql security invoker set search_path = '' as $$

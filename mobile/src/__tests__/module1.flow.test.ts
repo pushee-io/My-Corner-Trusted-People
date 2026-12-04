@@ -1,3 +1,4 @@
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
 import { createJobRequest, getRequest, updateRequestStatus } from '@/lib/repository';
 import { getCurrentProfile } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -10,7 +11,7 @@ jest.mock('@/lib/supabase', () => ({
   assertSupabaseConfigured: jest.fn(),
   supabase: {
     from: jest.fn(),
-    rpc: jest.fn(async () => ({ data: [], error: null })),
+    rpc: jest.fn(async (name: string) => ({ data: name === 'neighborhood_search_context' ? {id:'east-legon',name:'East Legon'} : name === 'submit_neighborhood_hire' ? 'request-1' : [], error: null })),
   },
 }));
 
@@ -142,7 +143,6 @@ describe('Module 1 happy path', () => {
         }),
       ],
       job_request_status_events: [
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Submitted')],
           error: null,

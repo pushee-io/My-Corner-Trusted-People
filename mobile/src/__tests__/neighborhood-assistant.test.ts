@@ -172,6 +172,17 @@ it('Search remains available during assistant failure', async () => {
   await press('Search your neighborhood');
   expect(router.push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/search' }));
 });
+it('keeps a failed question editable and retries with the original conversation', async () => {
+  jest.mocked(askNeighborhood).mockRejectedValueOnce(new Error('offline'));
+  await render();
+  await ask();
+  const text = 'Who can repair a fence nearby?';
+  expect(renderer.root.findByProps({ accessibilityLabel: 'Neighborhood question' }).props.value).toBe(text);
+  await press('Retry question');
+  expect(askNeighborhood).toHaveBeenLastCalledWith(text, [], id);
+  expect(askNeighborhood).toHaveBeenCalledTimes(2);
+  expect(output()).toContain('Fictional FenceCare');
+});
 it('follow-up sends question-only context', async () => {
   await render();
   await ask();
