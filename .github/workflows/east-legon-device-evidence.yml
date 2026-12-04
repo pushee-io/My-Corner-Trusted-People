@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   baseline:
+    if: github.run_number == 1
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -38,4 +39,47 @@ jobs:
         with:
           name: preview60-signed-out-device
           path: ${{ runner.temp }}/device-evidence
+          if-no-files-found: warn
+  candidate-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Prepare the exact candidate screens and fictional data adapter
+        env:
+          ASK_REF: 221fa4ed8fc4d853bf60f56a874bd9067e416359
+          HOME_REF: f7311137b857ef427c5984dcfdd2a10a21f34571
+        run: |
+          npm ci --prefix mobile
+          node scripts/east-legon-native/prepare.cjs
+          curl -fsSL --retry 1 'https://expo.dev/go?sdkVersion=54&platform=android&device=true' -o "$RUNNER_TEMP/expo-go.apk"
+          unzip -tq "$RUNNER_TEMP/expo-go.apk" > /dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise actual native UI with no live accounts
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: |
+            adb install "$RUNNER_TEMP/expo-go.apk"
+            mkdir -p "$RUNNER_TEMP/east-legon-native"
+            cd mobile && CI=1 EXPO_NO_TELEMETRY=1 npx expo start --offline --localhost --port 8081 > "$RUNNER_TEMP/east-legon-native/metro.log" 2>&1 &
+            python scripts/east-legon-native/capture.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: east-legon-synthetic-native
+          path: ${{ runner.temp }}/east-legon-native
           if-no-files-found: warn
