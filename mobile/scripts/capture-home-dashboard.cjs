@@ -67,6 +67,7 @@ const listings = ['Garden bench', 'Side table', 'Reading chair'].map((title, i) 
 }));
 for (const scenario of [
   { name: 'phone', width: 390, height: 844 },
+  { name: 'today', width: 390, height: 940, today: true },
   { name: 'home-full', width: 390, height: 1900 },
   { name: 'home-empty-full', width: 390, height: 1500, empty: true },
   { name: 'events-disabled', width: 390, height: 1900, eventsDisabled: true },
@@ -189,6 +190,9 @@ for (const scenario of [
     else if (load === 'loadHomeEvents')
       data = {
         enabled: !scenario.eventsDisabled,
+        todayEvent: scenario.today
+          ? { id: 'sample-saved', title: 'Neighborhood book exchange', startsAt: '2026-10-11T10:00:00Z' }
+          : undefined,
         events:
           scenario.empty || scenario.eventsDisabled
             ? []
@@ -216,6 +220,18 @@ for (const scenario of [
       data = scenario.empty
         ? undefined
         : {
+            todayNotice: scenario.today
+              ? {
+                  id: 'sample-notice',
+                  neighborhoodId: 'fixture-area',
+                  scope: 'neighborhood',
+                  agencyName: 'Sample community office',
+                  title: 'Community center road access',
+                  publishedAt: '2026-10-11T01:00:00Z',
+                  moderationStatus: 'clean',
+                  isAgencyApproved: true,
+                }
+              : undefined,
             latest: {
               id: 'fixture-broadcast',
               agencyName: 'Community Services · test fixture',
@@ -511,6 +527,9 @@ for (const scenario of [
     ')}@font-face{font-family:MyCornerNavigation;src:url(data:font/ttf;base64,' +
     artwork +
     ')}html,body{margin:0;height:100%;background:#FAFBF9}body>div{height:100%}</style></head><body>' +
+    (scenario.today
+      ? '<aside style="background:#eef3ef;color:#264c3f;padding:5px 12px;font:600 11px sans-serif">SAMPLE DATA · HOME PROTOTYPE</aside>'
+      : '') +
     markup +
     '</body></html>';
   const file = path.join(output, 'home-' + scenario.name + '.html');
