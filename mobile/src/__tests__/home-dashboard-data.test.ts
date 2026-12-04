@@ -85,7 +85,7 @@ it('uses the signed-in viewer, excludes unapproved/expired/future broadcasts and
   jest
     .mocked(getCommunityActionsReadRepository)
     .mockReturnValue({ mode: 'supabase', listAgencyBroadcasts: list } as never);
-  expect((await loadHomeBroadcast())?.id).toBe('new');
+  expect((await loadHomeBroadcast())?.latest.id).toBe('new');
   expect(list).toHaveBeenCalledWith(
     expect.objectContaining({ profileId: 'viewer', neighborhoodId: 'area', clusterId: 'cluster' }),
   );
@@ -264,6 +264,35 @@ it('finds the signed-in resident’s event for today even when two earlier event
     const data = await loadHomeEvents();
     expect(data.events.map((event) => event.id)).toEqual(['11', '12']);
     expect(data.todayEvent?.id).toBe('13');
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('keeps the newest general preview while finding a current notice from the verified neighborhood', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T12:00:00Z'));
+  try {
+    jest
+      .mocked(getCurrentCapabilities)
+      .mockResolvedValue({ community: true, profileId: 'p', neighborhoodId: 'area' } as never);
+    const local = {
+      id: 'local',
+      neighborhoodId: 'area',
+      scope: 'neighborhood',
+      isAgencyApproved: true,
+      moderationStatus: 'clean',
+      publishedAt: '2026-12-04T10:00:00Z',
+    };
+    const listAgencyBroadcasts = jest.fn(async () => [
+      local,
+      { ...local, id: 'region', scope: 'greater_accra', publishedAt: '2026-12-04T11:00:00Z' },
+      { ...local, id: 'elsewhere', neighborhoodId: 'other', publishedAt: '2026-12-04T10:30:00Z' },
+    ]);
+    jest.mocked(getCommunityActionsReadRepository).mockReturnValue({ mode: 'supabase', listAgencyBroadcasts } as never);
+    const data = await loadHomeBroadcast();
+    expect(data?.latest.id).toBe('region');
+    expect(data?.todayNotice?.id).toBe('local');
+    expect(listAgencyBroadcasts).toHaveBeenCalledTimes(1);
   } finally {
     now.mockRestore();
   }

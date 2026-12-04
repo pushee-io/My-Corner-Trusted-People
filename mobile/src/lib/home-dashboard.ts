@@ -1,4 +1,4 @@
-import { isEventToday } from '@/lib/home-today';
+import { isEventToday, isNoticeToday } from '@/lib/home-today';
 import { getCurrentCapabilities } from '@/lib/capabilities';
 import { getCurrentNeighborhood, listNeighborhoodFeedPosts } from '@/lib/community-repository';
 import { getCommunityActionsReadRepository } from '@/lib/community-actions-repository';
@@ -106,15 +106,21 @@ export async function loadHomeBroadcast() {
     regionId: 'greater-accra',
     isVerifiedNeighborhoodMember: viewer.community,
   });
-  return broadcasts
+  const now = Date.now();
+  const current = broadcasts
     .filter(
       (item) =>
         item.isAgencyApproved &&
         item.moderationStatus !== 'blocked' &&
-        Date.parse(item.publishedAt) <= Date.now() &&
-        (!item.expiresAt || Date.parse(item.expiresAt) > Date.now()),
+        Date.parse(item.publishedAt) <= now &&
+        (!item.expiresAt || Date.parse(item.expiresAt) > now),
     )
-    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  if (!current.length) return undefined;
+  return {
+    latest: current[0],
+    todayNotice: current.find((item) => item.neighborhoodId === viewer.neighborhoodId && isNoticeToday(item, now)),
+  };
 }
 
 export async function loadHomeNotificationCount() {

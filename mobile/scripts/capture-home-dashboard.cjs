@@ -216,10 +216,12 @@ for (const scenario of [
       data = scenario.empty
         ? undefined
         : {
-            id: 'fixture-broadcast',
-            agencyName: 'Community Services · test fixture',
-            title: 'Scheduled maintenance',
-            body: 'Routine maintenance on Tuesday. Please check the full notice for times.',
+            latest: {
+              id: 'fixture-broadcast',
+              agencyName: 'Community Services · test fixture',
+              title: 'Scheduled maintenance',
+              body: 'Routine maintenance on Tuesday. Please check the full notice for times.',
+            },
           };
     else
       data = {
@@ -362,6 +364,7 @@ for (const scenario of [
       if (
         name.startsWith('@/lib/') &&
         ![
+          '@/lib/home-today',
           '@/lib/active-requests',
           '@/lib/navigation-layout',
           '@/lib/mock-data',

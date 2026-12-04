@@ -47,7 +47,7 @@ function HomeContentPreviews({ neighborhoodId }: { neighborhoodId: string }) {
     <>
       <HomeToday
         event={events.data?.todayEvent}
-        notice={broadcast.data?.neighborhoodId === neighborhoodId ? broadcast.data : undefined}
+        notice={broadcast.data?.todayNotice?.neighborhoodId === neighborhoodId ? broadcast.data.todayNotice : undefined}
       />
       <HomeSection title="LATEST FEED UPDATES" href="/community">
         {feed.data?.post ? (
@@ -103,7 +103,7 @@ function HomeContentPreviews({ neighborhoodId }: { neighborhoodId: string }) {
       </HomeSection>
       <HomeSection title="AGENCY BROADCAST" href="/agency-broadcasts">
         {broadcast.data ? (
-          <HomeBroadcastPreview broadcast={broadcast.data} />
+          <HomeBroadcastPreview broadcast={broadcast.data.latest} />
         ) : (
           <HomeSectionState
             loading={broadcast.loading}
