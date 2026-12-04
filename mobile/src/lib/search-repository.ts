@@ -24,7 +24,7 @@ export type SearchResults = SearchResult[] & { unavailableSources?: string[] };
 export type SearchRepository = { search: (query: string) => Promise<SearchResults> };
 function displaySource(source: Source): SearchResult {
   const details = [source.authority];
-  if (source.availability) details.push(`Provider-stated availability: ${source.availability}`);
+  if (source.kind === 'provider') details.push('Availability has no recorded confirmation time');
   return {
     id: `${source.kind}-${source.id}`,
     kind:

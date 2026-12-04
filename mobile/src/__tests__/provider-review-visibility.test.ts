@@ -52,14 +52,25 @@ jest.mock('@/lib/reviews', () => ({
   ...jest.requireActual('@/lib/reviews'),
   loadReputation: jest.fn(async () => mockData),
 }));
-jest.mock('@/lib/supabase', () => ({ supabase: { rpc: jest.fn() } }));
+jest.mock('@/lib/supabase', () => ({ supabase: { rpc: jest.fn(async () => ({ data: null, error: null })) } }));
 jest.mock('@/hooks/useProtectedResource', () => ({
   useProtectedResource: (load: () => Promise<unknown>) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react');
     useEffect(() => {
       void load();
     }, [load]);
-    return { data: { ...mockData, items: [mockProvider] }, loading: false, refresh: jest.fn() };
+    return {
+      data: {
+        ...mockData,
+        items: [mockProvider],
+        ...mockProvider,
+        business_name: mockProvider.name,
+        checks: ['phone'],
+        services: mockProvider.categoryIds.map((id) => ({ id, label: id })),
+      },
+      loading: false,
+      refresh: jest.fn(),
+    };
   },
 }));
 let renderer: ReactTestRenderer;
@@ -181,13 +192,13 @@ it('places the single primary request action after identity and before reputatio
   expect(texts.filter((text) => text === 'Start request')).toHaveLength(1);
   const order = [
     'Plumbing',
-    'QA · General area',
+    'Serves QA',
     'Start request',
     'Provider reputation',
     'Reviews',
-    'Trust signals',
-    'Phone: Verified',
-    'Service coverage',
+    'Verification checks',
+    'No verified identity check on record',
+    'No verified trade credential on record',
   ];
   for (let index = 1; index < order.length; index++) {
     expect(texts).toContain(order[index - 1]);
@@ -204,6 +215,7 @@ it.each([
   [{ providerId: 'provider' }, 'plumbing'],
 ])('keeps the selected provider and category when starting a request (%j)', async (params, categoryId) => {
   mockParams = params;
+  if (categoryId === 'electrical') mockProvider.categoryIds = ['plumbing', 'electrical'];
   await render(createElement(ProviderProfile));
   await press('Start request');
   expect(router.push).toHaveBeenCalledTimes(1);
@@ -221,4 +233,17 @@ it('keeps the existing unavailable-category gate while still showing reputation'
   expect(output()).toContain('Provider reputation');
   expect(output()).toContain(review.title);
   expect(router.push).not.toHaveBeenCalled();
+});
+
+it('requires a choice if a multi-trade listing no longer offers the matched category', async () => {
+  mockParams = { providerId: 'provider', categoryId: 'retired' };
+  mockProvider.categoryIds = ['plumbing', 'electrical'];
+  await render(createElement(ProviderProfile));
+  expect(output()).not.toContain('Start request');
+  await press('electrical');
+  await press('Start request');
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/hire/request/new',
+    params: { providerId: 'provider', categoryId: 'electrical' },
+  });
 });

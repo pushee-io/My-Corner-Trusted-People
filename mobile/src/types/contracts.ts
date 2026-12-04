@@ -60,6 +60,7 @@ export type Provider = {
 };
 
 export type JobRequestDraftInput = {
+  neighborhoodId?: string;
   requesterName: string;
   providerId: string;
   categoryId: string;

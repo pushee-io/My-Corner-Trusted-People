@@ -15,6 +15,7 @@ export type AskSource = {
   expiresAt?: string;
   organizer?: string;
   availability?: string;
+  hireEvidence?: { checks: ('phone' | 'identity' | 'credential')[]; recentJobs?: number };
   priceGhs?: number;
   comparison?: { metric: string; value: number; eligibleCount: number; tiedCount: number };
   reputation?: {
@@ -34,6 +35,9 @@ export type AskAnswer = {
   notice: string;
   sources: AskSource[];
   clarification?: string[];
+  providerLookup?: 'complete' | 'unavailable';
+  matchedCategoryId?: string;
+  requestedDate?: string;
   quota?: AskQuota;
   excerpts: { index: number; quote: string }[];
 };
@@ -64,6 +68,7 @@ export function safeAskHref(source: AskSource): string {
     marketplace: '/marketplace/listing/',
   };
   const prefix = prefixes[source.kind];
+  if (source.kind === 'provider' && source.href !== prefix + source.id) throw new Error('Source unavailable');
   if (!prefix || !source.href.startsWith(prefix) || !/^\/[a-zA-Z0-9/?=&-]+$/.test(source.href))
     throw new Error('Source unavailable');
   return source.href;

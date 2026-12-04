@@ -1,3 +1,4 @@
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
 import {
   createJobRequest,
   getRequest,
@@ -69,6 +70,9 @@ function createQuery(result: QueryResult = { data: [], error: null }): QueryMock
 
 function useTableQueries(queriesByTable: Record<string, QueryMock[]>) {
   mockedSupabase.rpc.mockImplementation((name: string) => {
+    if (name === 'neighborhood_search_context')
+      return Promise.resolve({ data: { id: 'east-legon', name: 'East Legon' }, error: null });
+    if (name === 'submit_neighborhood_hire') return Promise.resolve({ data: 'request-1', error: null });
     if (name === 'content_public_names') return Promise.resolve({ data: [], error: null });
     expect(name).toBe('neighborhood_provider_catalog');
     queriesByTable.provider_services?.shift();
@@ -273,6 +277,9 @@ describe('Module 1 repository', () => {
       provider_profiles: [createQuery({ data: [], error: null })],
     });
 
+    mockedSupabase.rpc
+      .mockResolvedValueOnce({ data: { id: 'east-legon', name: 'East Legon' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: '42501' } });
     await expect(
       createJobRequest({
         requesterName: 'Akosua Mensah',
@@ -289,7 +296,7 @@ describe('Module 1 repository', () => {
         contactPreference: 'app_update',
         photoCount: 0,
       }),
-    ).rejects.toThrow('This provider is no longer accepting requests. Refresh providers and choose again.');
+    ).rejects.toThrow('This service is unavailable for your neighborhood. Check the provider before sending.');
 
     expect(mockedSupabase.from).not.toHaveBeenCalledWith('job_requests');
   });
@@ -322,7 +329,6 @@ describe('Module 1 repository', () => {
         }),
       ],
       job_request_status_events: [
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Submitted')],
           error: null,

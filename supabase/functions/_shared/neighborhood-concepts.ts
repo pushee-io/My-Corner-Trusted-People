@@ -56,7 +56,7 @@ export function understand(question:string,previous:string[]=[]): {plan:Plan;det
  else if(/most (completed )?(my corner )?jobs/.test(q))metric='completed_jobs';
  else if(/most rsvps|most attendees/.test(q))metric='rsvps';
  else if(/newest|most recent listing/.test(q))metric='newest';
- const availability=/\bavailable|availability\b/.test(q),closest=/\bclosest\b/.test(q);
+ const availability=/\b(available|availability)\b/.test(q) || (found.some(c=>c.intent==='providers') && /\b(come|visit|come out|help|arrive)( today| tonight| now| this morning| this afternoon)\b/.test(q)),closest=/\bclosest\b/.test(q);
  let window:Window=/next week/.test(q)?'next_week':/last week/.test(q)?'last_week':/saturday/.test(q)?'saturday':/sunday/.test(q)?'sunday':/tomorrow/.test(q)?'tomorrow':/weekend/.test(q)?'weekend':/today|tonight|right now/.test(q)?'today':/last month/.test(q)?'month':/this week|recent|latest/.test(q)?'week':'all';
  const details:QueryDetails={...(found.some(c=>c.intent==='providers')?{serviceTerms:[...new Set(found.filter(c=>c.intent==='providers').flatMap(c=>c.terms.split(' ')))].join(' ')}:{}),...(found.some(c=>c.family==='utilities')?{evidencePhrases:found.filter(c=>c.family==='utilities').flatMap(c=>c.aliases).slice(0,20)}:{}),concepts:found.map(c=>c.id),categories:found.flatMap(c=>c.category?[c.category]:[]),...(metric?{metric}:{}),...(availability?{availability}:{}),...(closest?{closest}:{}),...(correction.length?{correction}: {})};
  if(q==='power')return {plan:{intent:'alerts',terms:'',window:'week'},details:{...details,clarification:{question:'Do you mean a power outage nearby, or are you looking for an electrician?',choices:['Power outage','Find electrician']}}};

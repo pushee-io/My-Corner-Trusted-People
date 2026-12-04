@@ -1,5 +1,4 @@
 import { contentPublicNames } from '@/lib/content-public-names';
-import { insertOwnedOnce } from '@/lib/insert-owned-once';
 import { getCurrentProfile, getCurrentProviderProfileId } from '@/lib/auth';
 import { submitJobReport } from '@/lib/job-report-repository';
 import { assertSupabaseConfigured, supabase } from '@/lib/supabase';
@@ -225,52 +224,40 @@ export async function getProvider(providerId: string): Promise<Provider | undefi
 }
 
 export async function createJobRequest(input: JobRequestDraftInput, clientId?: string): Promise<JobRequest> {
-  const profile = await getCurrentProfile();
-  const { data: providerRows, error: providerError } = await supabase
-    .from('provider_profiles')
-    .select('id')
-    .eq('id', input.providerId)
-    .eq('accepting_requests', true)
-    .limit(1);
-
-  if (providerError) throw providerError;
-  if (!providerRows?.length) {
-    throw new Error('This provider is no longer accepting requests. Refresh providers and choose again.');
+  let neighborhoodId = input.neighborhoodId;
+  if (!neighborhoodId) {
+    const { data, error } = await supabase.rpc('neighborhood_search_context');
+    if (error || !data?.id || input.neighborhood !== data.name)
+      throw new Error('Verify your neighborhood before sending a request.');
+    neighborhoodId = data.id;
   }
-
-  const { data: neighborhoods, error: neighborhoodError } = await supabase
-    .from('neighborhoods')
-    .select('id')
-    .eq('name', input.neighborhood)
-    .limit(1);
-
-  if (neighborhoodError) throw neighborhoodError;
-
-  const { row: data, reused } = await insertOwnedOnce<JobRequestRow>(
-    'job_requests',
-    {
-      requester_id: profile.id,
-      provider_id: input.providerId,
-      category_id: input.categoryId,
+  const { data: id, error } = await supabase.rpc('submit_neighborhood_hire', {
+    request_key: clientId ?? (await import('expo-crypto')).randomUUID(),
+    details: {
+      providerId: input.providerId,
+      categoryId: input.categoryId,
+      neighborhoodId,
       title: input.title,
       description: input.description,
-      original_user_text: input.originalUserText,
+      originalUserText: input.originalUserText,
       urgency: input.urgency,
-      preferred_date: input.preferredDate,
-      preferred_time: input.preferredTime,
-      contact_preference: input.contactPreference,
-      neighborhood_id: neighborhoods?.[0]?.id ?? null,
-      general_area_label: input.areaLabel,
-      status: 'Submitted',
-      moderation_status: 'not_run',
+      preferredDate: input.preferredDate,
+      preferredTime: input.preferredTime,
+      contactPreference: input.contactPreference,
     },
-    'id, requester_id, provider_id, category_id, title, description, original_user_text, urgency, preferred_date, preferred_time, contact_preference, general_area_label, status, moderation_status, created_at',
-    'requester_id',
-    profile.id,
-    clientId,
-  );
-  if (!reused) await insertStatusEvent(data.id, 'Submitted', profile.id);
-  const [request] = await loadRequestDetails([data as JobRequestRow]);
+  });
+  if (error?.code === '42501')
+    throw new Error('This service is unavailable for your neighborhood. Check the provider before sending.');
+  if (error) throw new Error('Could not confirm submission. Retry this request when connected.');
+  const { data: row, error: readError } = await supabase
+    .from('job_requests')
+    .select(
+      'id, requester_id, provider_id, category_id, title, description, original_user_text, urgency, preferred_date, preferred_time, contact_preference, general_area_label, status, moderation_status, created_at',
+    )
+    .eq('id', id)
+    .single();
+  if (readError) throw readError;
+  const [request] = await loadRequestDetails([row as JobRequestRow]);
   return request;
 }
 

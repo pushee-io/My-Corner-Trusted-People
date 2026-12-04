@@ -151,11 +151,18 @@ it('shows actual reputation and source without visible internal IDs', async () =
   await press('View provider');
   expect(router.push).toHaveBeenCalledWith(`/hire/provider/${id}`);
 });
-it('routes Request help into existing product flow', async () => {
+it('carries the matched trade and requested date to the cited profile', async () => {
+  jest
+    .mocked(askNeighborhood)
+    .mockResolvedValue({ ...fixture, matchedCategoryId: 'plumbing', requestedDate: '2026-12-04' });
   await render();
   await ask();
-  await press('Request help');
-  expect(router.push).toHaveBeenCalledWith({ pathname: '/hire/request/new', params: { providerId: id } });
+  await press('View provider');
+  expect(askSourceClick).toHaveBeenCalledWith(id, fixture.sources[0]);
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/hire/provider/[providerId]',
+    params: { providerId: id, categoryId: 'plumbing', requestedDate: '2026-12-04' },
+  });
 });
 it('Search remains available during assistant failure', async () => {
   jest.mocked(askNeighborhood).mockRejectedValue(new Error('offline'));
@@ -348,17 +355,35 @@ it('clarification choices submit the chosen intent without exposing implementati
   await press('Power outage');
   expect(askNeighborhood).toHaveBeenLastCalledWith('Power outage', ['Who can repair a fence nearby?'], id);
 });
-it('provider availability follows only the selected public source ID', async () => {
+it('limits legacy cards to three and never presents an undated note as current', async () => {
+  const sources = Array.from({ length: 5 }, (_, i) => ({
+    ...fixture.sources[0],
+    id: id.slice(0, -1) + i,
+    title: 'Sample ' + i,
+    availability: 'Today after 3 PM',
+  }));
+  jest.mocked(askNeighborhood).mockResolvedValue({ ...fixture, sources });
   await render();
   await ask();
-  await press("Ask about Fictional FenceCare's availability");
-  expect(askNeighborhood).toHaveBeenLastCalledWith(
-    'Is this provider available today?',
-    ['Who can repair a fence nearby?'],
-    id,
-    id,
-  );
-  expect(output()).not.toContain(id);
+  expect(
+    renderer.root
+      .findAllByType('Pressable' as never)
+      .filter((n) => n.props.accessibilityLabel?.startsWith('View provider,')),
+  ).toHaveLength(3);
+  expect(output()).toContain('Availability unknown');
+  expect(output()).not.toContain('Today after 3 PM');
+  expect(output()).not.toContain('Sample 3');
+});
+it.each([
+  ['complete', 'Browse Trusted Hire'],
+  ['unavailable', 'Retry provider search'],
+] as const)('gives a working next action for %s provider lookup', async (providerLookup, label) => {
+  jest.mocked(askNeighborhood).mockResolvedValue({ ...fixture, providerLookup, sources: [] });
+  await render();
+  await ask();
+  await press(label);
+  if (providerLookup === 'complete') expect(router.push).toHaveBeenCalledWith('/hire/categories');
+  else expect(askNeighborhood).toHaveBeenCalledTimes(2);
 });
 it('a pronoun follow-up can use one provider but cannot choose between tied providers', async () => {
   const { followupProvider } =
