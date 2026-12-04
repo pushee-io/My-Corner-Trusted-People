@@ -305,35 +305,39 @@ export async function updateRequestStatus(
   status: RequestStatus,
   providerMessage?: string,
 ): Promise<JobRequest | undefined> {
+  if (status === 'Accepted' || status === 'Declined') {
+    const { data, error } = await supabase.rpc('respond_neighborhood_hire', {
+      request_key: requestId,
+      decision: status,
+      reply: providerMessage ?? null,
+    });
+    if (error)
+      throw new Error(
+        error.code === '22023'
+          ? 'This request is no longer awaiting that decision.'
+          : 'Could not save this response. Check the request and try again.',
+      );
+    if (data !== requestId) return undefined;
+    return getRequest(requestId);
+  }
   const profile = await getCurrentProfile();
-
-  const { data, error } = await supabase
+  let update = supabase
     .from('job_requests')
     .update({ status, updated_at: new Date().toISOString() })
-    .eq('id', requestId)
+    .eq('id', requestId);
+  if (status === 'Viewed') update = update.eq('status', 'Submitted');
+  const { data, error } = await update
     .select(
       'id, requester_id, provider_id, category_id, title, description, original_user_text, urgency, preferred_date, preferred_time, contact_preference, general_area_label, status, moderation_status, created_at',
     )
     .single();
 
   if (error) {
-    if (error.code === 'PGRST116') return undefined;
+    if (error.code === 'PGRST116') return status === 'Viewed' ? getRequest(requestId) : undefined;
     throw error;
   }
 
   await insertStatusEvent(requestId, status, profile.id, providerMessage);
-
-  if ((status === 'Accepted' || status === 'Declined') && providerMessage) {
-    const { error: responseError } = await supabase.from('provider_responses').insert({
-      job_request_id: requestId,
-      provider_id: data.provider_id,
-      response_status: status,
-      message: providerMessage,
-    });
-
-    if (responseError) throw responseError;
-  }
-
   const [request] = await loadRequestDetails([data as JobRequestRow]);
   return request;
 }

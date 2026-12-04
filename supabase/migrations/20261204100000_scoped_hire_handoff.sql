@@ -101,4 +101,56 @@ begin
 end $$;
 revoke all on function public.submit_neighborhood_hire(uuid,jsonb) from public,anon;
 grant execute on function public.submit_neighborhood_hire(uuid,jsonb) to authenticated;
+
+create function private.timestamp_hire_status() returns trigger
+language plpgsql set search_path='' as $$
+begin new.updated_at := now(); return new; end $$;
+revoke all on function private.timestamp_hire_status() from public,anon,authenticated;
+create trigger timestamp_hire_status before update of status on public.job_requests
+for each row when (new.status is distinct from old.status) execute function private.timestamp_hire_status();
+
+-- Serialize the assigned provider's decision and its resident-visible evidence.
+-- The pre-existing RLS still applies to each underlying read and write.
+grant select (response_status) on public.provider_responses to authenticated;
+create function public.respond_neighborhood_hire(request_key uuid, decision public.request_status, reply text)
+returns uuid language plpgsql security invoker set search_path = '' as $$
+declare
+  actor uuid := public.current_profile_id();
+  provider uuid;
+  current_status public.request_status;
+  recorded boolean;
+  note text := nullif(btrim(reply), '');
+begin
+  if actor is null or not private.community_account_active(actor) then
+    raise exception 'This request is unavailable.' using errcode='42501';
+  end if;
+  if decision is null or decision not in ('Accepted','Declined') then
+    raise exception 'Choose whether to accept or decline.' using errcode='22023';
+  end if;
+  select j.provider_id,j.status into provider,current_status from public.job_requests j
+    join public.provider_profiles p on p.id=j.provider_id and p.profile_id=actor
+    where j.id=request_key for update of j;
+  if not found then raise exception 'This request is unavailable.' using errcode='42501'; end if;
+  select exists(select 1 from public.job_request_status_events e
+    where e.job_request_id=request_key and e.actor_id=actor and e.status=decision) into recorded;
+  if current_status not in ('Submitted','Viewed') and current_status<>decision then
+    if recorded then return request_key; end if;
+    raise exception 'This request is no longer awaiting that decision.' using errcode='22023';
+  end if;
+  if current_status<>decision then
+    update public.job_requests set status=decision where id=request_key;
+  end if;
+  if not recorded then
+    insert into public.job_request_status_events(job_request_id,status,actor_id,note)
+    values(request_key,decision,actor,note);
+  end if;
+  if note is not null and not exists(select 1 from public.provider_responses r
+    where r.job_request_id=request_key and r.response_status=decision) then
+    insert into public.provider_responses(job_request_id,provider_id,response_status,message)
+    values(request_key,provider,decision,note);
+  end if;
+  return request_key;
+end $$;
+revoke all on function public.respond_neighborhood_hire(uuid,public.request_status,text) from public,anon;
+grant execute on function public.respond_neighborhood_hire(uuid,public.request_status,text) to authenticated;
 commit;

@@ -16,7 +16,7 @@ jest.mock('@/lib/supabase', () => ({
       data:
         name === 'neighborhood_search_context'
           ? { id: 'east-legon', name: 'East Legon' }
-          : name === 'submit_neighborhood_hire'
+          : name === 'submit_neighborhood_hire' || name === 'respond_neighborhood_hire'
             ? 'request-1'
             : [],
       error: null,
@@ -156,7 +156,6 @@ describe('Module 1 happy path', () => {
           data: [statusEvent('Submitted')],
           error: null,
         }),
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Declined', 'Sorry, I am fully booked.')],
           error: null,
@@ -171,7 +170,6 @@ describe('Module 1 happy path', () => {
           data: [],
           error: null,
         }),
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [providerResponse('Sorry, I am fully booked.')],
           error: null,
@@ -201,6 +199,10 @@ describe('Module 1 happy path', () => {
 
     await updateRequestStatus(request.id, 'Declined', 'Sorry, I am fully booked.');
 
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      'respond_neighborhood_hire',
+      expect.objectContaining({ request_key: request.id, decision: 'Declined' }),
+    );
     const updated = await getRequest(request.id);
 
     expect(updated?.status).toBe('Declined');

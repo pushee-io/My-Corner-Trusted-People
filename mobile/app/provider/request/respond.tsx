@@ -9,7 +9,7 @@ import type { RequestStatus } from '@/types/contracts';
 
 export default function ProviderRespondScreen() {
   const params = useLocalSearchParams<{ requestId?: string; decision?: string }>();
-  const requestId = params.requestId ?? 'req-100';
+  const requestId = params.requestId;
   const decision = (params.decision === 'Declined' ? 'Declined' : 'Accepted') as RequestStatus;
   const [message, setMessage] = useState(
     decision === 'Accepted' ? 'Thanks. I can help with this request.' : 'Sorry, I am not available for this request.',
@@ -19,12 +19,17 @@ export default function ProviderRespondScreen() {
 
   async function save() {
     if (isSaving) return;
+    if (!requestId) {
+      setError('Open the assigned request to respond.');
+      return;
+    }
 
     setIsSaving(true);
     setError(undefined);
 
     try {
-      await updateRequestStatus(requestId, decision, message.trim());
+      const saved = await updateRequestStatus(requestId, decision, message.trim());
+      if (!saved) throw new Error('This request is no longer available. Return to your requests.');
       trackEvent('provider_decision_saved', { requestId, decision });
       router.replace({ pathname: '/provider/request/[requestId]', params: { requestId } });
     } catch (caught) {
@@ -47,7 +52,11 @@ export default function ProviderRespondScreen() {
         accessibilityLabel="Provider response"
       />
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
 
       <Pressable
         onPress={save}

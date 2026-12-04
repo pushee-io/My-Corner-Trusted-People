@@ -51,10 +51,13 @@ select pg_temp.check_hire(not exists(select 1 from public.job_requests where id=
 -- Walk the same job through its two independent roles, using fictional location consent.
 set local request.jwt.claim.sub='ae000000-0000-4000-8000-000000000001';
 select pg_temp.deny_hire($q$select public.review_api('submit',request_key,'{"rating":4,"title":"Sample review","body":"Fictional experience for this test.","recommends":true}') from hire_sample$q$);
+select pg_temp.deny_hire($q$select public.respond_neighborhood_hire(request_key,'Accepted','Sample response') from hire_sample$q$);
 set local request.jwt.claim.sub='ae000000-0000-4000-8000-000000000002';
-update public.job_requests set status='Accepted' where id=(select request_key from hire_sample);
-insert into public.provider_responses(job_request_id,provider_id,response_status,message)
-select request_key,(details->>'providerId')::uuid,'Accepted','Sample acceptance' from hire_sample;
+select pg_temp.check_hire(public.respond_neighborhood_hire(request_key,'Accepted','Sample acceptance')=request_key,'assigned reply failed') from hire_sample;
+select pg_temp.check_hire(public.respond_neighborhood_hire(request_key,'Accepted','A replay')=request_key,'reply retry failed') from hire_sample;
+select pg_temp.check_hire((select count(*) from public.provider_responses where job_request_id=request_key and message='Sample acceptance')=1 and
+  (select count(*) from public.provider_responses where job_request_id=request_key)=1 and
+  (select count(*) from public.job_request_status_events where job_request_id=request_key and status='Accepted')=1,'reply replay changed provider evidence') from hire_sample;
 set local request.jwt.claim.sub='ae000000-0000-4000-8000-000000000001';
 select pg_temp.check_hire((select status from public.job_requests where id=request_key)='Accepted','resident cannot see acceptance') from hire_sample;
 update hire_sample set session_code=public.set_job_safety_location(request_key,0,0,'Sample location','job_safety_location_v1')->>'one_time_code';
