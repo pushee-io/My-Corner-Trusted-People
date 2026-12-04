@@ -245,3 +245,26 @@ it('keeps an ongoing event until its end, requests only selected media and uses 
   expect(listMedia).toHaveBeenCalledWith('event', ['ongoing']);
   jest.restoreAllMocks();
 });
+
+it('finds the signed-in resident’s event for today even when two earlier events fill the regular preview', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T10:00:00Z'));
+  try {
+    jest.mocked(eventsRuntimeRepository.isEnabled).mockResolvedValue(true);
+    jest.mocked(eventsRuntimeRepository.getDiagnostics).mockReturnValue({ lastReadUsedCache: false } as never);
+    jest.mocked(eventsRuntimeRepository.listEvents).mockResolvedValue(
+      [11, 12, 13].map((hour) => ({
+        id: String(hour),
+        title: 'Sample',
+        startsAt: '2026-12-04T' + hour + ':00:00Z',
+        status: 'scheduled',
+        moderationStatus: 'approved',
+        currentUserRsvpStatus: hour === 13 ? 'going' : undefined,
+      })) as never,
+    );
+    const data = await loadHomeEvents();
+    expect(data.events.map((event) => event.id)).toEqual(['11', '12']);
+    expect(data.todayEvent?.id).toBe('13');
+  } finally {
+    now.mockRestore();
+  }
+});

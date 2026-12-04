@@ -1,3 +1,4 @@
+import { isEventToday } from '@/lib/home-today';
 import { getCurrentCapabilities } from '@/lib/capabilities';
 import { getCurrentNeighborhood, listNeighborhoodFeedPosts } from '@/lib/community-repository';
 import { getCommunityActionsReadRepository } from '@/lib/community-actions-repository';
@@ -61,10 +62,11 @@ export async function loadHomeEvents() {
   // The legacy offline cache is not scoped to Home's signed-in session. Fail closed.
   if (eventsRuntimeRepository.getDiagnostics().lastReadUsedCache) throw new Error('Live events unavailable');
   const now = Date.now();
-  const selected = events
+  const upcoming = events
     .filter((event) => isActiveOrUpcomingEvent(event, now))
-    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
-    .slice(0, 2);
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const selected = upcoming.slice(0, 2);
+  const going = upcoming.find((event) => event.currentUserRsvpStatus === 'going' && isEventToday(event, now));
   const media = selected.length
     ? await listMedia(
         'event',
@@ -73,6 +75,9 @@ export async function loadHomeEvents() {
     : [];
   return {
     enabled: true,
+    ...(going
+      ? { todayEvent: { id: going.id, title: going.title, startsAt: going.startsAt, endsAt: going.endsAt } }
+      : {}),
     events: selected.map((event) => ({
       id: event.id,
       title: event.title,
