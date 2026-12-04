@@ -1,0 +1,41 @@
+name: East Legon signed-out Preview 60 device check
+on:
+  push:
+    branches: [codex/east-legon-android-evidence-2026]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Download the approved Preview 60 binary
+        run: |
+          curl -fsSL --retry 1 'https://expo.dev/artifacts/eas/NrwDrdYhCBrKj3nswjxOREhLOsMAXhXukLk0mhhbFJs.apk' -o "$RUNNER_TEMP/preview.apk"
+          echo "6004c70f0fa5cfe3804599fddbd46fe1e5cd87e3a1da29c2ed701f51e7f1ad98  $RUNNER_TEMP/preview.apk" | sha256sum -c -
+      - name: Enable runner virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure cold Activity launches on a clean device
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: |
+            mkdir -p "$RUNNER_TEMP/device-evidence"
+            adb install "$RUNNER_TEMP/preview.apk"
+            adb shell getprop ro.product.model
+            adb shell getprop ro.build.version.sdk
+            for i in 1 2 3; do adb shell am force-stop com.mycorner.trustedpeople; adb shell am start -W -n com.mycorner.trustedpeople/.MainActivity | tee "$RUNNER_TEMP/device-evidence/start-$i.txt"; sleep 7; done
+            adb exec-out screencap -p > "$RUNNER_TEMP/device-evidence/signed-out.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview60-signed-out-device
+          path: ${{ runner.temp }}/device-evidence
+          if-no-files-found: warn
