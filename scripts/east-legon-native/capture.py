@@ -32,9 +32,14 @@ def screenshot(name): (out/name).write_bytes(adb('exec-out','screencap','-p'))
 def start():
     adb('reverse','tcp:8081','tcp:8081')
     adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','exp://127.0.0.1:8081','host.exp.exponent')
-    deadline=time.monotonic()+185
+    deadline=time.monotonic()+150
+    last_open=time.monotonic()
     while time.monotonic()<deadline:
         ns=nodes()
+        launcher=any(n.get('package','').startswith('com.google.android.apps.nexuslauncher') for n in ns)
+        if launcher and time.monotonic()-last_open>8:
+            adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','exp://127.0.0.1:8081','host.exp.exponent')
+            last_open=time.monotonic()
         if any(n.get('content-desc')=='QA Fast' for n in ns):
             time.sleep(2);return
         for item in ns:
@@ -54,9 +59,11 @@ try:
         timings.extend((m.group(1),m.group(2)) for t in labels if (m:=re.search(r'QA_TIMING (Fast|Slow|Retry) (\d+)',t)))
         if mode=='Slow': screenshot('candidate-ask-slow.png')
     scenario('Today');wait('Today in your Neighborhood');screenshot('candidate-today.png')
+    (out/'standard-results.json').write_text(json.dumps({'timings':timings,'retry':'passed','homeToday':'passed'},indent=2))
+    print('Measured before configuration change:',timings,flush=True)
     adb('shell','settings','put','system','font_scale','1.6')
-    adb('shell','am','force-stop','host.exp.exponent')
-    start();scenario('Today');wait('Today in your Neighborhood');screenshot('candidate-today-large-text.png')
+    time.sleep(4)
+    start(); wait('Font 1.6');scenario('Today');wait('Today in your Neighborhood');screenshot('candidate-today-large-text.png')
     print('Native Ask transport-start to first layout of actionable provider card, milliseconds:', timings)
     assert sum(k=='Fast' for k,_ in timings)>=3 and sum(k=='Slow' for k,_ in timings)>=3
     (out/'results.json').write_text(json.dumps({'device':'Pixel 6 AVD, API 35, x86_64','environment':'Expo Go development mode, synthetic in-memory transport','timings':timings,'slowDelayMs':800,'retry':'passed','homeTodayFontScale':1.6},indent=2))
