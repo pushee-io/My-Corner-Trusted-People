@@ -79,6 +79,11 @@ test("MP4 rebuild removes location/device metadata, retains playable audio/video
       "2",
       "-c:v",
       "libx264",
+      // Fix the sample timeline across CI encoder versions; keep all sanitization assertions.
+      "-bf",
+      "0",
+      "-use_editlist",
+      "0",
       "-pix_fmt",
       "yuv420p",
       "-c:a",

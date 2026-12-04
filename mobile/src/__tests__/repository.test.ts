@@ -1,4 +1,3 @@
-jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
 import {
   createJobRequest,
   getRequest,
@@ -8,6 +7,8 @@ import {
 } from '@/lib/repository';
 import { getCurrentProfile, getCurrentProviderProfileId } from '@/lib/auth';
 import { assertSupabaseConfigured, supabase } from '@/lib/supabase';
+
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
 
 jest.mock('@/lib/auth', () => ({
   getCurrentProfile: jest.fn(),

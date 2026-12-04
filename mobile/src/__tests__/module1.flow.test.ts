@@ -1,7 +1,8 @@
-jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
 import { createJobRequest, getRequest, updateRequestStatus } from '@/lib/repository';
 import { getCurrentProfile } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
 
 jest.mock('@/lib/auth', () => ({
   getCurrentProfile: jest.fn(),
@@ -11,7 +12,15 @@ jest.mock('@/lib/supabase', () => ({
   assertSupabaseConfigured: jest.fn(),
   supabase: {
     from: jest.fn(),
-    rpc: jest.fn(async (name: string) => ({ data: name === 'neighborhood_search_context' ? {id:'east-legon',name:'East Legon'} : name === 'submit_neighborhood_hire' ? 'request-1' : [], error: null })),
+    rpc: jest.fn(async (name: string) => ({
+      data:
+        name === 'neighborhood_search_context'
+          ? { id: 'east-legon', name: 'East Legon' }
+          : name === 'submit_neighborhood_hire'
+            ? 'request-1'
+            : [],
+      error: null,
+    })),
   },
 }));
 
