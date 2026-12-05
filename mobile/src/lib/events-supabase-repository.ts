@@ -270,9 +270,28 @@ export function createSupabaseEventsRuntimeRepository(): EventsRuntimeRepository
           pendingModeration = (await withEventNames((data ?? []) as EventRow[])).map((row) => fromEventRuntimeRow(row));
         }
 
-        return [
+        const events = [
           ...new Map([...visible, ...managed, ...pendingModeration].map((event) => [event.id, event])).values(),
-        ].sort((left, right) => left.startsAt.localeCompare(right.startsAt));
+        ];
+        const eligibleIds = events
+          .filter((event) => event.status === 'scheduled' && event.moderationStatus === 'approved')
+          .map((event) => event.id);
+        const going = new Set<string>();
+        // Keep the event ID filter short enough for a PostgREST GET.
+        const batchSize = 100;
+        for (let offset = 0; offset < eligibleIds.length; offset += batchSize) {
+          const { data, error } = await supabase
+            .from('event_rsvps')
+            .select('event_id')
+            .eq('profile_id', context.profileId)
+            .eq('status', 'going')
+            .in('event_id', eligibleIds.slice(offset, offset + batchSize));
+          if (error) throw error;
+          for (const row of data ?? []) going.add(row.event_id);
+        }
+        return events
+          .map((event) => (going.has(event.id) ? { ...event, currentUserRsvpStatus: 'going' as const } : event))
+          .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
       });
     },
     getEvent,
