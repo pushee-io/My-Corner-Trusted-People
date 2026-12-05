@@ -26,7 +26,16 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000011' }));
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn() },
-  useLocalSearchParams: () => ({ providerId: 'provider', title: 'Repair sink', description: 'A leak under the sink' }),
+  useLocalSearchParams: () => ({
+    providerId: 'provider',
+    categoryId: 'plumbing',
+    neighborhoodId: 'area',
+    neighborhood: 'Sample area',
+    preferredDate: '2027-01-10',
+    preferredTime: 'Afternoon',
+    title: 'Repair sink',
+    description: 'A leak under the sink',
+  }),
 }));
 jest.mock('@/components/Screen', () => ({ Screen: ({ children }: { children: unknown }) => children }));
 jest.mock('@/components/WebSafeLink', () => ({ WebSafeLink: ({ children }: { children: unknown }) => children }));
@@ -45,6 +54,7 @@ jest.mock('@/components/media/MediaAvatar', () => ({
 jest.mock('@/lib/analytics', () => ({ trackEvent: jest.fn() }));
 jest.mock('@/lib/moderation', () => ({ moderateText: jest.fn() }));
 jest.mock('@/lib/feature-flags', () => ({ featureFlags: { ai_content_moderation: false } }));
+jest.mock('@/lib/hire-profile', () => ({ loadHireProfile: jest.fn(async () => ({ business_name: 'QA provider' })) }));
 jest.mock('@/lib/repository', () => ({
   createJobRequest: jest.fn(),
   getProvider: jest.fn(async () => ({ name: 'QA provider' })),

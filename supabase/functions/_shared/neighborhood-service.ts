@@ -80,26 +80,35 @@ export async function answerQuestion(body: {question?: unknown;history?: unknown
     trace({event:'ask_evidence_fallback',stage,intent,providerCount:sources.filter(s=>s.kind==='provider').length,reason:stage==='evidence_validation'?evidenceFailureReason(error):'model_call_failed'});
    }
   }
-  sources=sources.slice(0,16);
-  excerpts=excerpts.filter(e=>e.index<sources.length);
   // Re-authorize immediately before returning. A block/removal/membership change during
   // model latency must revoke the source and its excerpt in this response, too.
   if(sources.length){
    stage='reauthorization';
    const fresh=await fetchSources();
    const current=new Map(fresh.map(s=>[`${s.kind}:${s.id}`,JSON.stringify(s)]));
-   const keep=sources.map(s=>current.get(`${s.kind}:${s.id}`)===JSON.stringify(s));
+   let providers=0, total=0;
+   const keep=sources.map(source=>{
+    if(total>=16 || current.get(`${source.kind}:${source.id}`)!==JSON.stringify(source))return false;
+    if(plan.intent==='providers' && source.kind==='provider' && ++providers>3)return false;
+    total++;return true;
+   });
    const old=sources;sources=sources.filter((_,i)=>keep[i]);
    excerpts=excerpts.filter(e=>keep[e.index]).map(e=>({index:sources.indexOf(old[e.index]),quote:e.quote}));
   }
   stage='final_context';
   const finalContext=await deps.rpc('neighborhood_ai_context',{selected_neighborhood:hood.id});
   if(finalContext.error||!(finalContext.data as {id?:string}|null)?.id)throw new Error(UNAVAILABLE);
-  outcome=sources.length?'answered':'no_results';
+  const providerLookupUnavailable = intent === 'providers' && unavailable.has('provider') && !sources.some(s=>s.kind==='provider');
+  outcome=sources.length?'answered':providerLookupUnavailable?'unavailable':'no_results';
   const diagnostics={stage,unavailableSources:[...unavailable],modelFallback:relatedEvidenceUnavailable,concepts:plan.details?.concepts??[],intent,tools:Object.keys(counts),counts,noResultReason:sources.length?null:'no_authorized_matching_evidence',fallbackLevel:plan.details?.correction?.length?'controlled_typo':plan.details?.concepts.length?'concept_expansion':'lexical',retrievalMs,inputTokens,outputTokens};
   if(deps.debug)trace(diagnostics);
   return {id:runId,version:ANSWER_VERSION,intent,neighborhood:hood.name,generatedAt:now.toISOString(),
-   notice:groundedNotice(plan,sources)+(relatedEvidenceUnavailable?' Showing matching records; AI explanation is temporarily unavailable.':'')+(unavailable.size?' Some source categories are temporarily unavailable.':''),sources,excerpts,quota:(allowance.data as {quota?:unknown}).quota,
+   ...(intent === 'providers' ? {
+    providerLookup: providerLookupUnavailable ? 'unavailable' : 'complete',
+    ...(plan.details?.categories.length === 1 ? {matchedCategoryId: plan.details.categories[0]} : {}),
+    ...(plan.window === 'today' ? {requestedDate: new Intl.DateTimeFormat('en-CA', {timeZone:hood.timezone || 'Africa/Accra',year:'numeric',month:'2-digit',day:'2-digit'}).format(now)} : {}),
+   } : {}),
+   notice:groundedNotice(plan,sources,providerLookupUnavailable)+(relatedEvidenceUnavailable?' Showing matching records; AI explanation is temporarily unavailable.':'')+(unavailable.size?' Some source categories are temporarily unavailable.':''),sources,excerpts,quota:(allowance.data as {quota?:unknown}).quota,
    ...(deps.debug?{diagnostics}:{})};
  }catch(error){
   traceFailure('ask_failure');

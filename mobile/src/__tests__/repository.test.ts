@@ -8,6 +8,8 @@ import {
 import { getCurrentProfile, getCurrentProviderProfileId } from '@/lib/auth';
 import { assertSupabaseConfigured, supabase } from '@/lib/supabase';
 
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
+
 jest.mock('@/lib/auth', () => ({
   getCurrentProfile: jest.fn(),
   getCurrentProviderProfileId: jest.fn(),
@@ -69,6 +71,10 @@ function createQuery(result: QueryResult = { data: [], error: null }): QueryMock
 
 function useTableQueries(queriesByTable: Record<string, QueryMock[]>) {
   mockedSupabase.rpc.mockImplementation((name: string) => {
+    if (name === 'neighborhood_search_context')
+      return Promise.resolve({ data: { id: 'east-legon', name: 'East Legon' }, error: null });
+    if (name === 'submit_neighborhood_hire' || name === 'respond_neighborhood_hire')
+      return Promise.resolve({ data: 'request-1', error: null });
     if (name === 'content_public_names') return Promise.resolve({ data: [], error: null });
     expect(name).toBe('neighborhood_provider_catalog');
     queriesByTable.provider_services?.shift();
@@ -273,6 +279,9 @@ describe('Module 1 repository', () => {
       provider_profiles: [createQuery({ data: [], error: null })],
     });
 
+    mockedSupabase.rpc
+      .mockResolvedValueOnce({ data: { id: 'east-legon', name: 'East Legon' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: '42501' } });
     await expect(
       createJobRequest({
         requesterName: 'Akosua Mensah',
@@ -289,7 +298,7 @@ describe('Module 1 repository', () => {
         contactPreference: 'app_update',
         photoCount: 0,
       }),
-    ).rejects.toThrow('This provider is no longer accepting requests. Refresh providers and choose again.');
+    ).rejects.toThrow('This service is unavailable for your neighborhood. Check the provider before sending.');
 
     expect(mockedSupabase.from).not.toHaveBeenCalledWith('job_requests');
   });
@@ -322,7 +331,6 @@ describe('Module 1 repository', () => {
         }),
       ],
       job_request_status_events: [
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Submitted')],
           error: null,
@@ -331,7 +339,6 @@ describe('Module 1 repository', () => {
           data: [statusEvent('Submitted')],
           error: null,
         }),
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Accepted', 'I can come this afternoon.')],
           error: null,
@@ -344,7 +351,6 @@ describe('Module 1 repository', () => {
       provider_responses: [
         createQuery({ data: [], error: null }),
         createQuery({ data: [], error: null }),
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [providerResponse('I can come this afternoon.')],
           error: null,
@@ -376,6 +382,10 @@ describe('Module 1 repository', () => {
 
     await updateRequestStatus(request.id, 'Accepted', 'I can come this afternoon.');
 
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      'respond_neighborhood_hire',
+      expect.objectContaining({ request_key: request.id, decision: 'Accepted' }),
+    );
     const updated = await getRequest(request.id);
 
     expect(updated?.status).toBe('Accepted');

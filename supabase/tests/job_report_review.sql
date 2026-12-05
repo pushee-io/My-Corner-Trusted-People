@@ -41,6 +41,13 @@ insert into job_report_test_context (unrelated_report_id) values ('96000000-0000
 insert into public.reports (id, reporter_id, reason) values
   ('96000000-0000-4000-8000-000000000007', '96000000-0000-4000-8000-000000000004', 'Unrelated report fixture');
 
+insert into public.neighborhood_memberships(profile_id,neighborhood_id,is_primary,status,verified_at)
+values ('96000000-0000-4000-8000-000000000001','96000000-0000-4000-8000-000000000005',true,'verified',now());
+insert into public.provider_services(provider_id,category_id,service_label)
+values ('96000000-0000-4000-8000-000000000006','plumbing','Plumbing');
+insert into public.provider_service_areas(provider_id,neighborhood_id,area_label)
+values ('96000000-0000-4000-8000-000000000006','96000000-0000-4000-8000-000000000005','QA Job Neighborhood');
+
 -- Exercise real requester creation and assigned-provider acceptance.
 set local role authenticated;
 set local request.jwt.claim.sub = '96000000-0000-4000-8000-000000000001';

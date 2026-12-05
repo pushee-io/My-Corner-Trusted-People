@@ -58,7 +58,7 @@ test('relevance selection sees candidates beyond the old combined cap, then revo
   const s=candidates.find(s=>s.text==='Qualified plumbing repair service')!;
   assert.ok(s.index>=8);return response([{index:s.index,quote:s.text}]);
  }});
- assert.equal(candidateCount,9);assert.equal(answer.sources.length,8);assert.deepEqual(answer.excerpts,[]);
+ assert.equal(candidateCount,9);assert.equal(answer.sources.length,3);assert.deepEqual(answer.excerpts,[]);
 });
 test('structured comparison never lets a discussion redefine the verified winner',async()=>{
  const answer=await answerQuestion({question:'plumber most reviews'},{model:'test',rpc:async(name,args)=>{

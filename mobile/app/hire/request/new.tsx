@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { TrustAcknowledgement } from '@/components/TrustAcknowledgement';
@@ -10,12 +10,11 @@ import { structureServiceRequest } from '@/lib/ai';
 import { trackEvent } from '@/lib/analytics';
 import { mediaSessionRevision, subscribeMediaSession } from '@/lib/media-session';
 import type { RequestSuggestion } from '@/lib/ai';
-import { categories } from '@/lib/mock-data';
-import { getProvider } from '@/lib/repository';
+import { loadHireProfile, selectedHireService } from '@/lib/hire-profile';
+import { useProtectedResource } from '@/hooks/useProtectedResource';
 import { validateRequestDraft } from '@/lib/request-validation';
-import { testRequester } from '@/lib/session';
 import { tokens } from '@/theme/tokens';
-import type { ContactPreference, Provider, RequestUrgency } from '@/types/contracts';
+import type { ContactPreference, RequestUrgency } from '@/types/contracts';
 
 const urgencyOptions: { label: string; value: RequestUrgency }[] = [
   { label: 'Flexible', value: 'flexible' },
@@ -39,7 +38,7 @@ function tomorrowDate() {
 }
 
 export default function NewRequestScreen() {
-  const params = useLocalSearchParams<{ providerId?: string; categoryId?: string }>();
+  const params = useLocalSearchParams<{ providerId?: string; categoryId?: string; requestedDate?: string }>();
   const [suggestion, setSuggestion] = useState<RequestSuggestion>();
   const [structuring, setStructuring] = useState(false);
   const aiGeneration = useRef(0);
@@ -59,15 +58,19 @@ export default function NewRequestScreen() {
     },
     [params.providerId, params.categoryId],
   );
-  const [provider, setProvider] = useState<Provider>();
-  const [isProviderLoaded, setIsProviderLoaded] = useState(false);
+  const load = useCallback(() => loadHireProfile(params.providerId ?? ''), [params.providerId]);
+  const profile = useProtectedResource(load, 0, { preserveDuringMediaPicker: true });
+  const provider = profile.data;
+  const category = selectedHireService(provider, params.categoryId);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   currentAiInput.current = description;
   useEffect(() => {
     setSuggestion(undefined);
   }, [description, params.providerId, params.categoryId]);
-  const [preferredDate, setPreferredDate] = useState(tomorrowDate);
+  const [preferredDate, setPreferredDate] = useState(() =>
+    /^\d{4}-\d{2}-\d{2}$/.test(params.requestedDate ?? '') ? params.requestedDate! : tomorrowDate(),
+  );
   const [preferredTime, setPreferredTime] = useState('Afternoon');
   const [urgency, setUrgency] = useState<RequestUrgency>('soon');
   const [contactPreference, setContactPreference] = useState<ContactPreference>('app_update');
@@ -77,36 +80,14 @@ export default function NewRequestScreen() {
   const editingDisabled = submission.busy || submission.locked;
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadProvider() {
-      const nextProvider = await getProvider(params.providerId ?? 'prov-01');
-
-      if (!isMounted) return;
-      setProvider(nextProvider);
-      setIsProviderLoaded(true);
-    }
-
-    loadProvider();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [params.providerId]);
-
-  const category = useMemo(
-    () => categories.find((item) => item.id === (params.categoryId ?? provider?.categoryIds[0])),
-    [params.categoryId, provider],
-  );
-
   const draft = useMemo(
     () => ({
-      requesterName: testRequester.name,
-      providerId: provider?.id ?? params.providerId ?? 'prov-01',
-      categoryId: category?.id ?? 'plumbing',
-      neighborhood: testRequester.neighborhood,
-      areaLabel: `${testRequester.neighborhood}, general area only`,
+      requesterName: '',
+      providerId: provider?.id ?? '',
+      categoryId: category?.id ?? '',
+      neighborhoodId: provider?.neighborhood_id ?? '',
+      neighborhood: provider?.neighborhood ?? '',
+      areaLabel: provider ? `${provider.neighborhood}, general area only` : '',
       title,
       description,
       originalUserText: description,
@@ -116,22 +97,13 @@ export default function NewRequestScreen() {
       contactPreference,
       photoCount,
     }),
-    [
-      category?.id,
-      contactPreference,
-      description,
-      params.providerId,
-      photoCount,
-      preferredDate,
-      preferredTime,
-      provider?.id,
-      title,
-      urgency,
-    ],
+    [category?.id, contactPreference, description, provider, photoCount, preferredDate, preferredTime, title, urgency],
   );
 
+  const reviewDisabled = submission.busy || media.busy || !acknowledgementAccepted || !category || !provider;
+
   function reviewRequest() {
-    if (submission.busy || media.busy) return;
+    if (reviewDisabled) return;
     const validation = validateRequestDraft(draft, acknowledgementAccepted);
 
     if (!validation.valid) {
@@ -192,19 +164,30 @@ export default function NewRequestScreen() {
       footer={
         <Pressable
           accessibilityRole="button"
-          disabled={submission.busy || media.busy || !acknowledgementAccepted}
-          accessibilityState={{ disabled: submission.busy || media.busy || !acknowledgementAccepted }}
+          disabled={reviewDisabled}
+          accessibilityState={{ disabled: reviewDisabled }}
           onPress={reviewRequest}
-          style={[styles.button, (submission.busy || media.busy || !acknowledgementAccepted) && { opacity: 0.55 }]}
+          style={[styles.button, reviewDisabled && { opacity: 0.55 }]}
         >
           <Text style={styles.buttonText}>Review request</Text>
         </Pressable>
       }
     >
       <OfflineBanner />
+      {profile.error ? (
+        <View accessibilityRole="alert">
+          <Text>{profile.error}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void profile.refresh()} style={styles.button}>
+            <Text style={styles.buttonText}>Retry provider check</Text>
+          </Pressable>
+        </View>
+      ) : !profile.loading && !category ? (
+        <Text accessibilityRole="alert">
+          This service is unavailable in your verified neighborhood. Return to the provider profile to choose a service.
+        </Text>
+      ) : null}
       <Text style={styles.summary}>
-        Requesting {category?.name ?? 'help'} from{' '}
-        {isProviderLoaded ? (provider?.name ?? 'selected provider') : 'selected provider'}.
+        Requesting {category?.label ?? 'help'} from {provider?.business_name ?? 'selected provider'}.
       </Text>
 
       <Text style={styles.label}>Job title</Text>

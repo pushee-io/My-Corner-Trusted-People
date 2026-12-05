@@ -1,12 +1,13 @@
 import type { Plan, Source } from './neighborhood-assistant.ts';
 import { answerNotice } from './neighborhood-assistant.ts';
-export function groundedNotice(plan:Plan,sources:Source[]):string {
+export function groundedNotice(plan:Plan,sources:Source[],providerLookupUnavailable=false):string {
  if(plan.details?.clarification)return plan.details.clarification.question;
  const providers=sources.filter(s=>s.kind==='provider');
+ if(plan.intent==='providers' && providerLookupUnavailable && !providers.length)return 'Provider search is temporarily unavailable. Try the search again.';
  if(plan.details?.closest)return 'Exact distance is not available. These are matching sources for your neighborhood; I cannot identify the closest provider.';
  if(plan.details?.availability)return providers.length
-  ? 'These availability notes are provider-stated, not a live booking calendar. I cannot confirm availability today or now; open the provider profile to request help.'
-  : 'I found no matching provider with recorded coverage for your neighborhood. I cannot confirm availability.';
+  ? 'I found matching providers serving your neighborhood. I cannot confirm availability for your requested time. Open a profile to send your preferred time.'
+  : 'No matching provider was found with recorded service in your neighborhood. You can browse Trusted Hire by service.';
  if(plan.details?.metric){
   const metric=plan.details.metric;
   const first=sources.find(s=>s.comparison?.metric===metric);
@@ -18,7 +19,7 @@ export function groundedNotice(plan:Plan,sources:Source[]):string {
   if(c.value===0)return `${scope}, all have zero ${label}. There is no distinct leader.`;
   return `${scope}, ${first.title} ${c.tiedCount>1?'shares the lead':'leads'} with ${c.value}${metric==='rating'?' / 5':''} ${label}. ${c.tiedCount>1?`${c.tiedCount} are tied; the displayed order does not break the tie. `:''}This is the recorded metric, not a safety guarantee.`;
  }
- if(plan.intent==='providers')return providers.length?`I found ${providers.length}${providers.length===8?' displayed':''} matching providers with recorded coverage for your neighborhood. Compare their verified-job reviews and open a profile to request help. Availability is provider-stated.`:'I found no matching provider with recorded coverage for your neighborhood. Related authorized sources, if any, are shown separately.';
+ if(plan.intent==='providers')return providers.length?'These providers match your search and serve your neighborhood. Open a profile to review the evidence and request help.':'I found no matching provider with recorded coverage for your neighborhood. Related authorized sources, if any, are shown separately.';
  return answerNotice(plan.intent,sources);
 }
 export function providerReference(value:unknown):string|undefined {

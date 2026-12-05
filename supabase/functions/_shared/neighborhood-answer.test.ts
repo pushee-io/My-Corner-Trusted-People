@@ -54,3 +54,31 @@ test('provider discussion queries use the service topic and discard unselected h
  assert.deepEqual(result.sources.map(s=>s.id),[provider.id,relevant.id]);
  assert.deepEqual(result.excerpts,[{index:1,quote:relevant.text}]);
 });
+
+test('pipe variants use the same catalog, cap reauthorized providers and distinguish no supply from an outage', async () => {
+ const question='My pipe is leaking. Who can come today in East Legon?';
+ for (const variant of [question,'plumber','leaking pipe','pipe repair']) {
+  assert.deepEqual(fallbackPlan(variant).details?.categories,['plumbing']);
+ }
+ const providers=Array.from({length:5},(_,i)=>({...provider,id:id.slice(0,-1)+i,href:'/hire/provider/'+id.slice(0,-1)+i}));
+ async function run(mode:'matches'|'empty'|'offline'|'revoked'){
+  let reads=0;
+  return answerQuestion({question},{model:'fixture',now:()=>new Date('2026-12-04T20:00:00Z'),
+   respond:async()=>{throw new Error('No model for provider-only matches');},rpc:async(name,args)=>{
+    if(name==='neighborhood_ai_context')return {data:{id,name:'East Legon',timezone:'Africa/Accra'},error:null};
+    if(name==='neighborhood_ai_meter')return {data:{id},error:null};
+    if(args?.source_kind!=='provider')return {data:[],error:null};
+    assert.deepEqual((args.options as {categories:string[]}).categories,['plumbing']);
+    reads++;
+    if(mode==='offline')return {data:null,error:{code:'57014'}};
+    if(mode==='revoked' && reads===2)return {data:null,error:{code:'42501'}};
+    return {data:mode==='empty'?[]:providers,error:null};
+   }});
+ }
+ const match=await run('matches');
+ assert.equal(match.sources.length,3);assert.equal(match.matchedCategoryId,'plumbing');assert.equal(match.requestedDate,'2026-12-04');
+ assert.match(match.notice,/cannot confirm availability/);
+ assert.match((await run('empty')).notice,/No matching provider/);
+ const down=await run('offline');assert.equal(down.providerLookup,'unavailable');assert.doesNotMatch(down.notice,/no matching provider/i);
+ await assert.rejects(run('revoked'));
+});

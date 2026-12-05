@@ -2,6 +2,8 @@ import { createJobRequest, getRequest, updateRequestStatus } from '@/lib/reposit
 import { getCurrentProfile } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'request-1' }));
+
 jest.mock('@/lib/auth', () => ({
   getCurrentProfile: jest.fn(),
 }));
@@ -10,7 +12,15 @@ jest.mock('@/lib/supabase', () => ({
   assertSupabaseConfigured: jest.fn(),
   supabase: {
     from: jest.fn(),
-    rpc: jest.fn(async () => ({ data: [], error: null })),
+    rpc: jest.fn(async (name: string) => ({
+      data:
+        name === 'neighborhood_search_context'
+          ? { id: 'east-legon', name: 'East Legon' }
+          : name === 'submit_neighborhood_hire' || name === 'respond_neighborhood_hire'
+            ? 'request-1'
+            : [],
+      error: null,
+    })),
   },
 }));
 
@@ -142,12 +152,10 @@ describe('Module 1 happy path', () => {
         }),
       ],
       job_request_status_events: [
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Submitted')],
           error: null,
         }),
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [statusEvent('Declined', 'Sorry, I am fully booked.')],
           error: null,
@@ -162,7 +170,6 @@ describe('Module 1 happy path', () => {
           data: [],
           error: null,
         }),
-        createQuery({ data: null, error: null }),
         createQuery({
           data: [providerResponse('Sorry, I am fully booked.')],
           error: null,
@@ -192,6 +199,10 @@ describe('Module 1 happy path', () => {
 
     await updateRequestStatus(request.id, 'Declined', 'Sorry, I am fully booked.');
 
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      'respond_neighborhood_hire',
+      expect.objectContaining({ request_key: request.id, decision: 'Declined' }),
+    );
     const updated = await getRequest(request.id);
 
     expect(updated?.status).toBe('Declined');
