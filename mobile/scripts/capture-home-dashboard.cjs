@@ -6,18 +6,19 @@ const { Buffer } = require('node:buffer');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const comparisonBase = '0f8ee3184a0d2e1fdbf1415da667efc1799d90b1';
 const { transformSync } = require('@babel/core');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const Native = require('react-native-web');
 const root = path.resolve(__dirname, '..');
 const output = path.resolve(process.argv[2] ?? '/tmp/home-dashboard');
-// Stable fixture clock; the separate live motion process retains its real clock.
-Date.now = () => Date.parse('2026-10-11T02:00:00Z');
+// Stable fixture clocks; the separate live motion process retains its real clock.
 fs.mkdirSync(output, { recursive: true });
 const h = React.createElement;
 const feedOnly = process.argv.includes('--feed-only');
 const renderOnly = process.argv.includes('--render-only');
+const todayOnly = process.argv.includes('--today-only');
 const capturedScenarios = [];
 // RN Web's static renderer emits already-loaded data URLs. Deduplicate them
 // after rendering into adjacent assets so the review archive stays portable/small.
@@ -40,6 +41,7 @@ const font = fs
   .readFileSync(require.resolve('@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf'))
   .toString('base64');
 const artwork = fs.readFileSync(path.join(root, 'assets/navigation/MyCornerNavigation.ttf')).toString('base64');
+const comparisonEvent = { id: 'sample-saved', title: 'Saturday repair café', startsAt: '2026-12-05T14:00:00Z' };
 const post = {
   id: 'fixture-post',
   authorId: 'fixture-author',
@@ -67,7 +69,9 @@ const listings = ['Garden bench', 'Side table', 'Reading chair'].map((title, i) 
 }));
 for (const scenario of [
   { name: 'phone', width: 390, height: 844 },
-  { name: 'today', width: 390, height: 940, today: true },
+  { name: 'today-before', width: 390, height: 940, today: 'before' },
+  { name: 'today', width: 390, height: 940, today: 'after' },
+  { name: 'today-empty', width: 390, height: 940, today: 'empty' },
   { name: 'home-full', width: 390, height: 1900 },
   { name: 'home-empty-full', width: 390, height: 1500, empty: true },
   { name: 'events-disabled', width: 390, height: 1900, eventsDisabled: true },
@@ -99,6 +103,8 @@ for (const scenario of [
   { name: 'ai-attention', width: 390, height: 430, motion: 'attention', character: 'woman-purple' },
 ]) {
   if (feedOnly && scenario.component !== 'feed') continue;
+  if (todayOnly && !scenario.today) continue;
+  Date.now = () => Date.parse(scenario.today ? '2026-12-05T09:00:00Z' : '2026-10-11T02:00:00Z');
   capturedScenarios.push(scenario.name);
   const cache = new Map();
   function resource(load) {
@@ -190,9 +196,7 @@ for (const scenario of [
     else if (load === 'loadHomeEvents')
       data = {
         enabled: !scenario.eventsDisabled,
-        todayEvent: scenario.today
-          ? { id: 'sample-saved', title: 'Neighborhood book exchange', startsAt: '2026-10-11T10:00:00Z' }
-          : undefined,
+        todayEvent: scenario.today === 'after' ? comparisonEvent : undefined,
         events:
           scenario.empty || scenario.eventsDisabled
             ? []
@@ -216,30 +220,34 @@ for (const scenario of [
                 },
               ],
       };
-    else if (load === 'loadHomeBroadcast')
+    else if (load === 'loadHomeBroadcast') {
+      const latest = {
+        id: 'fixture-broadcast',
+        agencyName: 'Community Services · test fixture',
+        title: 'Scheduled maintenance',
+        body: 'Routine maintenance on Tuesday. Please check the full notice for times.',
+      };
       data = scenario.empty
         ? undefined
-        : {
-            todayNotice: scenario.today
-              ? {
-                  id: 'sample-notice',
-                  neighborhoodId: 'fixture-area',
-                  scope: 'neighborhood',
-                  agencyName: 'Sample community office',
-                  title: 'Community center road access',
-                  publishedAt: '2026-10-11T01:00:00Z',
-                  moderationStatus: 'clean',
-                  isAgencyApproved: true,
-                }
-              : undefined,
-            latest: {
-              id: 'fixture-broadcast',
-              agencyName: 'Community Services · test fixture',
-              title: 'Scheduled maintenance',
-              body: 'Routine maintenance on Tuesday. Please check the full notice for times.',
-            },
-          };
-    else
+        : scenario.today === 'before'
+          ? latest
+          : {
+              todayNotice:
+                scenario.today === 'after'
+                  ? {
+                      id: 'sample-notice',
+                      neighborhoodId: 'fixture-area',
+                      scope: 'neighborhood',
+                      agencyName: 'Sample parks office',
+                      title: 'Park entrance reopens today',
+                      publishedAt: '2026-12-05T08:00:00Z',
+                      moderationStatus: 'clean',
+                      isAgencyApproved: true,
+                    }
+                  : undefined,
+              latest,
+            };
+    } else
       data = {
         requests: Array.from({ length: 28 }, (_, i) => ({
           id: String(i),
@@ -272,7 +280,10 @@ for (const scenario of [
   }
   function loadSource(relative) {
     if (cache.has(relative)) return cache.get(relative);
-    const source = fs.readFileSync(path.join(root, relative), 'utf8');
+    const source =
+      scenario.today === 'before' && relative === 'app/home.tsx'
+        ? execFileSync('git', ['show', comparisonBase + ':mobile/app/home.tsx'], { cwd: root, encoding: 'utf8' })
+        : fs.readFileSync(path.join(root, relative), 'utf8');
     const result = transformSync(source, {
       filename: relative,
       babelrc: false,
@@ -526,9 +537,9 @@ for (const scenario of [
     font +
     ')}@font-face{font-family:MyCornerNavigation;src:url(data:font/ttf;base64,' +
     artwork +
-    ')}html,body{margin:0;height:100%;background:#FAFBF9}body>div{height:100%}</style></head><body>' +
+    ')}html,body{margin:0;height:100%;background:#FAFBF9}body>div{height:100%}body:has(>aside)>div{height:calc(100% - 22px)}</style></head><body>' +
     (scenario.today
-      ? '<aside style="background:#eef3ef;color:#264c3f;padding:5px 12px;font:600 11px sans-serif">SAMPLE DATA · HOME PROTOTYPE</aside>'
+      ? '<aside style="background:#eef3ef;color:#264c3f;height:22px;box-sizing:border-box;padding:5px 12px;font:600 11px sans-serif">SAMPLE DATA · HOME COMPARISON</aside>'
       : '') +
     markup +
     '</body></html>';

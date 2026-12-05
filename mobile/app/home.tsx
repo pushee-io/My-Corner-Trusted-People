@@ -37,7 +37,7 @@ import {
 import { tokens } from '@/theme/tokens';
 import type { JobRequest } from '@/types/contracts';
 
-function HomeContentPreviews({ neighborhoodId }: { neighborhoodId: string }) {
+function HomeContentPreviews({ neighborhoodId }: { neighborhoodId?: string }) {
   const feed = useProtectedResource(loadHomeFeed, 45000);
   const market = useProtectedResource(loadHomeMarketplace);
   const groups = useProtectedResource(loadHomeGroups, 45000);
@@ -45,10 +45,14 @@ function HomeContentPreviews({ neighborhoodId }: { neighborhoodId: string }) {
   const broadcast = useProtectedResource(loadHomeBroadcast);
   return (
     <>
-      <HomeToday
-        event={events.data?.todayEvent}
-        notice={broadcast.data?.todayNotice?.neighborhoodId === neighborhoodId ? broadcast.data.todayNotice : undefined}
-      />
+      {neighborhoodId ? (
+        <HomeToday
+          event={events.data?.todayEvent}
+          notice={
+            broadcast.data?.todayNotice?.neighborhoodId === neighborhoodId ? broadcast.data.todayNotice : undefined
+          }
+        />
+      ) : null}
       <HomeSection title="LATEST FEED UPDATES" href="/community">
         {feed.data?.post ? (
           <HomeFeedPreview post={feed.data.post} image={previewImage(feed.data.media)} />
@@ -191,7 +195,7 @@ export default function HomeScreen() {
         loading={context.loading}
       />
       <HomeHireAction />
-      {capabilities.data?.community && capabilities.data.neighborhoodId ? (
+      {capabilities.data?.community ? (
         <HomeContentPreviews
           neighborhoodId={capabilities.data.neighborhoodId}
           key={`${session}:${capabilities.data.neighborhoodId}:${refreshKey}`}
