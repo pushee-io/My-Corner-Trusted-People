@@ -15,6 +15,16 @@ import { listMedia } from '@/lib/media-repository';
 import { loadNotifications } from '@/lib/messaging';
 
 import { eventsRuntimeRepository } from '@/lib/events-runtime-repository';
+import { createSupabaseEventsRuntimeRepository } from '@/lib/events-supabase-repository';
+import { contentPublicNames } from '@/lib/content-public-names';
+import { supabase } from '@/lib/supabase';
+
+jest.mock('@/lib/supabase', () => ({
+  assertSupabaseConfigured: jest.fn(),
+  supabase: { rpc: jest.fn(), from: jest.fn() },
+}));
+jest.mock('@/lib/auth', () => ({ getCurrentProfile: jest.fn() }));
+jest.mock('@/lib/content-public-names', () => ({ contentPublicNames: jest.fn(async () => new Map()) }));
 jest.mock('@/lib/events-runtime-repository', () => ({
   eventsRuntimeRepository: { mode: 'supabase', isEnabled: jest.fn(), listEvents: jest.fn(), getDiagnostics: jest.fn() },
 }));
@@ -293,6 +303,80 @@ it('keeps the newest general preview while finding a current notice from the ver
     expect(data?.latest.id).toBe('region');
     expect(data?.todayNotice?.id).toBe('local');
     expect(listAgencyBroadcasts).toHaveBeenCalledTimes(1);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('shows an approved event from the signed-in resident’s saved RSVP and hides it after cancellation', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-05T09:00:00Z'));
+  const approved = {
+    id: 'sample-invite-only',
+    neighborhood_id: 'east-legon',
+    title: 'Private sample event',
+    starts_at: '2026-12-05T16:00:00Z',
+    status: 'scheduled',
+    moderation_status: 'approved',
+    visibility: 'invite_only',
+  };
+  const pending = { ...approved, id: 'draft', status: 'draft', moderation_status: 'pending' };
+  const publicEvent = { ...approved, id: 'public-event', visibility: 'verified_neighborhood_members' };
+  const rsvps = [
+    { event_id: approved.id, status: 'going', profile_id: 'resident' },
+    { event_id: publicEvent.id, status: 'going', profile_id: 'other-resident' },
+    { event_id: pending.id, status: 'going', profile_id: 'resident' },
+  ];
+  function query(rows: Record<string, unknown>[]) {
+    let results = rows;
+    type MockQuery = {
+      select: jest.Mock;
+      eq: jest.Mock;
+      in: jest.Mock;
+      order: jest.Mock;
+      then: (resolve: (value: unknown) => unknown) => Promise<unknown>;
+    };
+    const builder: MockQuery = {
+      select: jest.fn(() => builder),
+      eq: jest.fn((key: string, value: string) => {
+        results = results.filter((row) => row[key] === value);
+        return builder;
+      }),
+      in: jest.fn((key: string, ids: string[]) => {
+        results = results.filter((row) => ids.includes(String(row[key])));
+        return builder;
+      }),
+      order: jest.fn(() => builder),
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: results, error: null }).then(resolve),
+    };
+    return builder;
+  }
+  const makeRsvpQuery = jest.fn(() => query(rsvps));
+  try {
+    jest.mocked(contentPublicNames).mockResolvedValue(new Map());
+    jest.mocked(supabase.rpc).mockResolvedValue({
+      data: [{ profile_id: 'resident', neighborhood_id: 'east-legon', is_staff: false }],
+      error: null,
+    } as never);
+    jest.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'event_organizers')
+        return query([
+          { event_id: approved.id, profile_id: 'resident' },
+          { event_id: pending.id, profile_id: 'resident' },
+        ]) as never;
+      if (table === 'event_rsvps') return makeRsvpQuery() as never;
+      return query([publicEvent, approved, pending]) as never;
+    });
+    const live = createSupabaseEventsRuntimeRepository();
+    jest.mocked(eventsRuntimeRepository.listEvents).mockImplementation(live.listEvents);
+    jest.mocked(eventsRuntimeRepository.isEnabled).mockResolvedValue(true);
+    jest.mocked(eventsRuntimeRepository.getDiagnostics).mockReturnValue({ lastReadUsedCache: false } as never);
+    expect((await loadHomeEvents()).todayEvent).toMatchObject({ id: approved.id });
+    const rsvpQuery = makeRsvpQuery.mock.results[0].value;
+    expect(rsvpQuery.eq).toHaveBeenCalledWith('profile_id', 'resident');
+    expect(rsvpQuery.eq).toHaveBeenCalledWith('status', 'going');
+    expect(rsvpQuery.in).toHaveBeenCalledWith('event_id', [publicEvent.id, approved.id]);
+    rsvps[0].status = 'cancelled';
+    expect((await loadHomeEvents()).todayEvent).toBeUndefined();
   } finally {
     now.mockRestore();
   }
