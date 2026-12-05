@@ -21,6 +21,7 @@ import { useProtectedResource } from '@/hooks/useProtectedResource';
 import { usePrivateSessionKey } from '@/hooks/useMessagingResource';
 import { getCurrentCapabilities } from '@/lib/capabilities';
 import { partitionRequests, requestUpdatedAt } from '@/lib/active-requests';
+import { HomeToday } from '@/components/HomeToday';
 import { categories } from '@/lib/mock-data';
 import { loadVerifiedNeighborhood } from '@/lib/verified-neighborhood';
 import { getProvider, listRequesterRequests } from '@/lib/repository';
@@ -36,7 +37,7 @@ import {
 import { tokens } from '@/theme/tokens';
 import type { JobRequest } from '@/types/contracts';
 
-function HomeContentPreviews() {
+function HomeContentPreviews({ neighborhoodId }: { neighborhoodId?: string }) {
   const feed = useProtectedResource(loadHomeFeed, 45000);
   const market = useProtectedResource(loadHomeMarketplace);
   const groups = useProtectedResource(loadHomeGroups, 45000);
@@ -44,6 +45,14 @@ function HomeContentPreviews() {
   const broadcast = useProtectedResource(loadHomeBroadcast);
   return (
     <>
+      {neighborhoodId ? (
+        <HomeToday
+          event={events.data?.todayEvent}
+          notice={
+            broadcast.data?.todayNotice?.neighborhoodId === neighborhoodId ? broadcast.data.todayNotice : undefined
+          }
+        />
+      ) : null}
       <HomeSection title="LATEST FEED UPDATES" href="/community">
         {feed.data?.post ? (
           <HomeFeedPreview post={feed.data.post} image={previewImage(feed.data.media)} />
@@ -98,7 +107,7 @@ function HomeContentPreviews() {
       </HomeSection>
       <HomeSection title="AGENCY BROADCAST" href="/agency-broadcasts">
         {broadcast.data ? (
-          <HomeBroadcastPreview broadcast={broadcast.data} />
+          <HomeBroadcastPreview broadcast={broadcast.data.latest} />
         ) : (
           <HomeSectionState
             loading={broadcast.loading}
@@ -187,7 +196,10 @@ export default function HomeScreen() {
       />
       <HomeHireAction />
       {capabilities.data?.community ? (
-        <HomeContentPreviews key={`${session}:${capabilities.data.neighborhoodId}:${refreshKey}`} />
+        <HomeContentPreviews
+          neighborhoodId={capabilities.data.neighborhoodId}
+          key={`${session}:${capabilities.data.neighborhoodId}:${refreshKey}`}
+        />
       ) : (
         <Text style={styles.body}>
           {capabilities.loading ? 'Checking neighborhood access…' : 'Verify your neighborhood to see local updates.'}
