@@ -35,6 +35,11 @@ select pg_temp.assert_true(
   'each provider must have at least four trust signals'
 );
 
+insert into public.neighborhood_memberships(profile_id,neighborhood_id,is_primary,status,verified_at)
+select p.id,n.id,true,'verified',now() from public.profiles p cross join public.neighborhoods n
+where p.seed_key='pilot-requester-akosua-mensah' and n.name='East Legon'
+on conflict (profile_id,neighborhood_id) do update set status='verified',verified_at=now(),ended_at=null,verification_expires_at=null;
+
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
 

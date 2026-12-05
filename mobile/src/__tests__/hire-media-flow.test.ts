@@ -44,7 +44,32 @@ jest.mock('@/lib/analytics', () => ({ trackEvent: jest.fn() }));
 jest.mock('@/lib/feature-flags', () => ({ featureFlags: {} }));
 jest.mock('@/lib/moderation', () => ({ moderateText: jest.fn() }));
 jest.mock('@/lib/mock-data', () => ({ categories: [{ id: 'plumbing', name: 'Plumbing' }] }));
-jest.mock('@/lib/session', () => ({ testRequester: { name: 'QA requester', neighborhood: 'East Legon' } }));
+jest.mock('@/lib/hire-profile', () => ({
+  selectedHireService: (profile: { services: { id: string }[] }, id: string) =>
+    profile?.services.find((item) => item.id === id),
+  loadHireProfile: jest.fn(async (id: string) => ({
+    id,
+    business_name: 'QA provider',
+    neighborhood_id: 'hood',
+    neighborhood: 'East Legon',
+    services: [{ id: 'plumbing', label: 'Plumbing' }],
+    checks: [],
+  })),
+}));
+jest.mock('@/hooks/useProtectedResource', () => ({
+  useProtectedResource: () => ({
+    data: {
+      id: jest.requireMock('expo-router').useLocalSearchParams().providerId,
+      business_name: 'QA provider',
+      neighborhood_id: 'hood',
+      neighborhood: 'East Legon',
+      services: [{ id: 'plumbing', label: 'Plumbing' }],
+      checks: [],
+    },
+    loading: false,
+    refresh: jest.fn(),
+  }),
+}));
 jest.mock('@/lib/repository', () => ({
   getProvider: jest.fn(async (id: string) => ({ id, name: 'QA provider', categoryIds: ['plumbing'] })),
   createJobRequest: jest.fn(),

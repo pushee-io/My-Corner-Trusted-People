@@ -1,20 +1,21 @@
-import { TrustSignals, VerifiedProviderBadge } from '@/components/TrustSignals';
+import { VerifiedProviderBadge } from '@/components/TrustSignals';
 import { MediaAvatar } from '@/components/media/MediaAvatar';
 import { VerifiedReviews } from '@/components/VerifiedReviews';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useProtectedResource } from '@/hooks/useProtectedResource';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { WebSafeLink } from '@/components/WebSafeLink';
 import { Screen } from '@/components/Screen';
-import { getProvider } from '@/lib/repository';
+import { loadHireProfile, selectedHireService } from '@/lib/hire-profile';
 import { tokens } from '@/theme/tokens';
-import type { Provider } from '@/types/contracts';
 
 export default function ProviderProfileScreen() {
   const params = useLocalSearchParams<{
     providerId?: string | string[];
     categoryId?: string | string[];
+    requestedDate?: string;
   }>();
 
   const rawProviderId = params.providerId;
@@ -24,51 +25,12 @@ export default function ProviderProfileScreen() {
 
   const categoryId = Array.isArray(rawCategoryId) ? rawCategoryId[0] : rawCategoryId;
 
-  const [provider, setProvider] = useState<Provider | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadProvider() {
-      if (!providerId) {
-        if (!cancelled) {
-          setProvider(null);
-          setLoadError('The provider ID is missing from this page.');
-          setIsLoading(false);
-        }
-
-        return;
-      }
-
-      setIsLoading(true);
-      setLoadError(null);
-
-      try {
-        const result = await getProvider(providerId);
-
-        if (!cancelled) {
-          setProvider(result ?? null);
-        }
-      } catch {
-        if (!cancelled) {
-          setProvider(null);
-          setLoadError('We could not load this provider. Please try again.');
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void loadProvider();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [providerId]);
+  const [choice, setChoice] = useState<{ providerId: string; service: string }>();
+  const load = useCallback(() => loadHireProfile(providerId ?? ''), [providerId]);
+  const resource = useProtectedResource(load);
+  const provider = resource.data;
+  const isLoading = resource.loading;
+  const loadError = resource.error;
 
   if (!providerId) {
     return (
@@ -90,6 +52,9 @@ export default function ProviderProfileScreen() {
     return (
       <Screen title="Unable to load provider">
         <Text style={styles.body}>{loadError}</Text>
+        <Pressable accessibilityRole="button" style={styles.button} onPress={() => void resource.refresh()}>
+          <Text style={styles.buttonText}>Retry</Text>
+        </Pressable>
       </Screen>
     );
   }
@@ -97,33 +62,53 @@ export default function ProviderProfileScreen() {
   if (!provider) {
     return (
       <Screen title="Provider not found">
-        <Text style={styles.body}>This provider is not available in the current prototype.</Text>
+        <Text style={styles.body}>This provider is unavailable for hire in your verified neighborhood.</Text>
       </Screen>
     );
   }
 
-  const selectedCategoryId = categoryId ?? provider.categoryIds[0];
+  const selectedCategoryId = selectedHireService(
+    provider,
+    choice?.providerId === provider.id ? choice.service : categoryId,
+  )?.id;
   const canStartRequest = Boolean(selectedCategoryId);
 
   return (
-    <Screen title={provider.name}>
+    <Screen title={provider.business_name}>
       <View style={styles.identity}>
-        <MediaAvatar profileId={provider.profileId} name={provider.name} size={64} />
+        <MediaAvatar profileId={provider.profile_id ?? undefined} name={provider.business_name} size={64} />
         <View style={{ flex: 1, gap: 6 }}>
           <Text style={styles.headline}>{provider.headline}</Text>
-          <VerifiedProviderBadge phoneVerified={provider.phoneVerified} />
+          <VerifiedProviderBadge phoneVerified={provider.checks.includes('phone')} />
         </View>
       </View>
 
-      <Text style={styles.body}>
-        {provider.neighborhood} · {provider.areaLabel}
-      </Text>
+      <Text style={styles.body}>Serves {provider.neighborhood}</Text>
 
+      {!selectedCategoryId && provider.services.length ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Choose the service you need</Text>
+          {provider.services.map((service) => (
+            <Pressable
+              key={service.id}
+              accessibilityRole="button"
+              onPress={() => setChoice({ providerId: provider.id, service: service.id })}
+              style={styles.serviceChoice}
+            >
+              <Text style={styles.body}>{service.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {canStartRequest && selectedCategoryId ? (
         <WebSafeLink
           href={{
             pathname: '/hire/request/new',
-            params: { providerId: provider.id, categoryId: selectedCategoryId },
+            params: {
+              providerId: provider.id,
+              categoryId: selectedCategoryId,
+              ...(params.requestedDate ? { requestedDate: params.requestedDate } : {}),
+            },
           }}
           asChild
         >
@@ -131,34 +116,33 @@ export default function ProviderProfileScreen() {
             <Text style={styles.buttonText}>Start request</Text>
           </Pressable>
         </WebSafeLink>
-      ) : (
+      ) : !provider.services.length ? (
         <View style={styles.unavailableBox}>
           <Text style={styles.note}>This provider does not currently have an available service category.</Text>
         </View>
-      )}
+      ) : null}
 
       <VerifiedReviews key={provider.id} providerId={provider.id} />
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Trust signals</Text>
-
-        <TrustSignals signals={provider.trustSignals} />
-
-        <Text style={styles.note}>Trust signals help you make a decision. They are not a guarantee.</Text>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Service coverage</Text>
-
-        <Text style={styles.body}>General area: {provider.areaLabel}</Text>
-
-        <Text style={styles.note}>General area only — your exact address stays private until later steps.</Text>
+        <Text style={styles.sectionTitle}>Verification checks</Text>
+        <Text style={styles.body}>
+          {provider.checks.includes('identity')
+            ? 'Identity checked by My Corner'
+            : 'No verified identity check on record'}
+        </Text>
+        <Text style={styles.body}>
+          {provider.checks.includes('credential')
+            ? 'Trade credential checked by My Corner'
+            : 'No verified trade credential on record'}
+        </Text>
       </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  serviceChoice: { minHeight: 48, justifyContent: 'center' },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headline: {
     fontSize: tokens.type.card,

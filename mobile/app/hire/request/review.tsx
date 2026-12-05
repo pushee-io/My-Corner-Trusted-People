@@ -5,32 +5,51 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { EmptyState, SuccessState } from '@/components/StateBlocks';
-import { createJobRequest, getProvider } from '@/lib/repository';
+import { createJobRequest } from '@/lib/repository';
 import { featureFlags } from '@/lib/feature-flags';
 import { moderateText } from '@/lib/moderation';
 import { trackEvent } from '@/lib/analytics';
 import { tokens } from '@/theme/tokens';
-import type { ContactPreference, Provider, RequestUrgency } from '@/types/contracts';
+import { loadHireProfile } from '@/lib/hire-profile';
+import type { ContactPreference, RequestUrgency } from '@/types/contracts';
 
 export default function RequestReviewScreen() {
   const params = useLocalSearchParams<Record<string, string>>();
-  const [provider, setProvider] = useState<Provider>();
+  const [provider, setProvider] = useState('');
   const [error, setError] = useState<string>();
   const { media, submission, acknowledgementAccepted, assertAcknowledgementAccepted } = useRequestMedia();
   const isSubmitting = submission.busy || media.busy;
 
   useEffect(() => {
     if (!params.providerId) return;
-    getProvider(params.providerId)
-      .then(setProvider)
+    let current = true;
+    loadHireProfile(params.providerId)
+      .then((row) => {
+        if (current) setProvider(row?.business_name ?? '');
+      })
       .catch((caught) => {
-        setError(caught instanceof Error ? caught.message : 'Could not load provider.');
+        if (current) setError(caught instanceof Error ? caught.message : 'Could not load provider.');
       });
+    return () => {
+      current = false;
+    };
   }, [params.providerId]);
 
   async function submit() {
     if (!acknowledgementAccepted) {
       setError('Return to Create request and select the trust acknowledgement checkbox.');
+      return;
+    }
+    if (
+      !params.providerId ||
+      !params.categoryId ||
+      !params.neighborhoodId ||
+      !params.neighborhood ||
+      !params.title ||
+      !params.preferredDate ||
+      !params.preferredTime
+    ) {
+      setError('Return to Create request to review the provider, service, area and time.');
       return;
     }
     setError(undefined);
@@ -45,17 +64,18 @@ export default function RequestReviewScreen() {
         assertAcknowledgementAccepted();
         const request = await createJobRequest(
           {
-            requesterName: params.requesterName ?? 'Akosua Mensah',
+            requesterName: '',
             providerId: params.providerId ?? '',
-            categoryId: params.categoryId ?? 'plumbing',
-            neighborhood: params.neighborhood ?? 'East Legon',
-            areaLabel: params.areaLabel ?? 'East Legon, general area only',
+            categoryId: params.categoryId!,
+            neighborhoodId: params.neighborhoodId!,
+            neighborhood: params.neighborhood!,
+            areaLabel: `${params.neighborhood}, general area only`,
             title: params.title ?? 'Service request',
             description: params.description ?? '',
             originalUserText: params.originalUserText ?? params.description ?? '',
             urgency: (params.urgency ?? 'soon') as RequestUrgency,
-            preferredDate: params.preferredDate ?? '2026-07-18',
-            preferredTime: params.preferredTime ?? 'Afternoon',
+            preferredDate: params.preferredDate!,
+            preferredTime: params.preferredTime!,
             contactPreference: (params.contactPreference ?? 'app_update') as ContactPreference,
             photoCount: media.drafts.filter((item) => item.kind === 'image').length,
           },
@@ -98,7 +118,7 @@ export default function RequestReviewScreen() {
 
       <View style={styles.panel}>
         <Text style={styles.label}>Provider</Text>
-        <Text style={styles.value}>{provider?.name ?? 'Selected provider'}</Text>
+        <Text style={styles.value}>{provider || 'Selected provider'}</Text>
         <Text style={styles.label}>Title</Text>
         <Text style={styles.value}>{params.title ?? 'Service request'}</Text>
         <Text style={styles.label}>Description</Text>
